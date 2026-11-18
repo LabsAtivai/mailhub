@@ -44,3 +44,8 @@ export async function upsertAsset(accountId: string, input: {
   })
   return { kind: input.kind, filename: input.filename, size: content.length }
 }
+
+export async function deleteAsset(accountId: string, kind: string): Promise<boolean> {
+  const { count } = await prisma.clientAsset.deleteMany({ where: { accountId, kind } })
+  return count > 0
+}

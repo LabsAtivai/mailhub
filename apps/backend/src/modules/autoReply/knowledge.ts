@@ -86,3 +86,9 @@ export async function knowledgeStats(accountId: string) {
     WHERE "accountId" = ${accountId} GROUP BY source ORDER BY source`
   return rows.map(r => ({ source: r.source, chunks: Number(r.chunks) }))
 }
+
+// Remove todos os trechos de uma fonte (ex.: documento com nome antigo ou conteúdo genérico).
+export async function deleteKnowledgeSource(accountId: string, source: string): Promise<number> {
+  await ensureTable()
+  return prisma.$executeRaw`DELETE FROM "ClientKnowledgeChunk" WHERE "accountId" = ${accountId} AND source = ${source}`
+}

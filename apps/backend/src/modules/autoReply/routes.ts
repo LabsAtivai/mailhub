@@ -5,27 +5,18 @@ import { prisma } from '../../lib/prisma'
 import { scope } from '../../lib/logger'
 import { OpenAiError } from '../ai/openaiClient'
 import { getAutoReplyMetrics } from './metrics'
-import { ingestDocument, knowledgeStats } from './knowledge'
+import { ingestDocument, knowledgeStats, deleteKnowledgeSource } from './knowledge'
 import { checkReadiness } from './readiness'
-import { listAssets, upsertAsset } from './assets'
+import { listAssets, upsertAsset, deleteAsset } from './assets'
 import { getAutoReplyOverview } from './overview'
 import { syncPendingSuppressions, listSnovAccounts } from './snov'
 import { simulateIncoming, SimulationError } from './agent'
-import { TestRecipientSchema } from './recipients'
 import { listReferrals, approveReferral, rejectReferral, ReferralError } from './referral'
+import { ConfigSchema, applyConfig, getAgentProfile, resolveContentAccountId, AutoReplyConfigError } from './config'
 
 const log = scope('autoReply')
 const router = Router()
 router.use(requireAuth)
-
-const ConfigSchema = z.object({
-  mode: z.enum(['off', 'shadow', 'test', 'live']),
-  testRecipient: TestRecipientSchema.nullable().optional(),
-  clientName: z.string().max(200).optional(),
-  signature: z.string().max(2000).optional(),
-  dailyLimit: z.number().int().min(1).max(500).optional(),
-  knowledgeAccountId: z.string().uuid().nullable().optional(),
-}).refine(v => v.mode !== 'test' || !!v.testRecipient, { message: 'testRecipient obrigatório no modo test' })
 
 const SnovSchema = z.object({
   snovAccountId: z.string().min(1).max(100),
@@ -52,6 +43,7 @@ const AssetSchema = z.object({
 })
 
 function fail(res: Response, err: unknown) {
+  if (err instanceof AutoReplyConfigError) { res.status(err.status).json({ error: err.message, ...err.extra }); return }
   if (err instanceof OpenAiError) { res.status(502).json({ error: err.message }); return }
   log.error({ err }, 'unhandled error in autoReply module')
   res.status(500).json({ error: 'Internal server error' })
@@ -76,6 +68,96 @@ router.get('/accounts/:accountId/auto-reply/readiness', async (req: AuthRequest,
     if (!(await ownsAccount(req.userId!, req.params.accountId))) { res.status(404).json({ error: 'Conta não encontrada' }); return }
     res.json(await checkReadiness(req.params.accountId))
   } catch (err) { fail(res, err) }
+})
+
+// ── Aba "Agente" do perfil da conta: o dono da caixa configura o próprio agente ──────────
+// Conteúdo (base e anexos) fica na caixa dona; numa caixa filha as rotas de conteúdo
+// escrevem na dona, desde que ela também seja do usuário.
+
+async function contentTarget(req: AuthRequest, res: Response): Promise<string | null> {
+  const { accountId } = req.params
+  if (!(await ownsAccount(req.userId!, accountId))) { res.status(404).json({ error: 'Conta não encontrada' }); return null }
+  const contentId = await resolveContentAccountId(accountId)
+  if (contentId !== accountId && !(await ownsAccount(req.userId!, contentId))) {
+    res.status(403).json({ error: 'O conteúdo desta caixa pertence a outra conta' }); return null
+  }
+  return contentId
+}
+
+// GET /accounts/:accountId/auto-reply — configuração, anexos, base e prontidão numa chamada só.
+router.get('/accounts/:accountId/auto-reply', async (req: AuthRequest, res: Response) => {
+  try {
+    const profile = await getAgentProfile(req.params.accountId, req.userId!)
+    if (!profile) { res.status(404).json({ error: 'Conta não encontrada' }); return }
+    res.json(profile)
+  } catch (err) { fail(res, err) }
+})
+
+// PUT /accounts/:accountId/auto-reply — modo, assinatura, limite, destinatário de teste e dona do conteúdo.
+router.put('/accounts/:accountId/auto-reply', async (req: AuthRequest, res: Response) => {
+  const parsed = ConfigSchema.safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.flatten() }); return }
+  try {
+    if (!(await ownsAccount(req.userId!, req.params.accountId))) { res.status(404).json({ error: 'Conta não encontrada' }); return }
+    const saved = await applyConfig(req.params.accountId, parsed.data, req.userId!)
+    log.info({ accountId: req.params.accountId, userId: req.userId, mode: saved.mode }, 'auto-reply config updated from profile')
+    res.json(saved)
+  } catch (err) { fail(res, err) }
+})
+
+router.post('/accounts/:accountId/auto-reply/assets', async (req: AuthRequest, res: Response) => {
+  const parsed = AssetSchema.safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.flatten() }); return }
+  try {
+    const contentId = await contentTarget(req, res); if (!contentId) return
+    res.json(await upsertAsset(contentId, parsed.data))
+  } catch (err) {
+    if (err instanceof Error && /Arquivo/.test(err.message)) { res.status(400).json({ error: err.message }); return }
+    fail(res, err)
+  }
+})
+
+router.delete('/accounts/:accountId/auto-reply/assets/:kind', async (req: AuthRequest, res: Response) => {
+  try {
+    const contentId = await contentTarget(req, res); if (!contentId) return
+    if (!(await deleteAsset(contentId, req.params.kind))) { res.status(404).json({ error: 'Arquivo não encontrado' }); return }
+    res.json({ ok: true })
+  } catch (err) { fail(res, err) }
+})
+
+router.post('/accounts/:accountId/auto-reply/knowledge', async (req: AuthRequest, res: Response) => {
+  const parsed = DocumentSchema.safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.flatten() }); return }
+  try {
+    const contentId = await contentTarget(req, res); if (!contentId) return
+    const chunks = await ingestDocument(contentId, parsed.data.source, parsed.data.text)
+    res.json({ source: parsed.data.source, chunks })
+  } catch (err) { fail(res, err) }
+})
+
+// DELETE /accounts/:accountId/auto-reply/knowledge?source=nome — remove uma fonte da base.
+router.delete('/accounts/:accountId/auto-reply/knowledge', async (req: AuthRequest, res: Response) => {
+  const source = typeof req.query.source === 'string' ? req.query.source : ''
+  if (!source || source.length > 200) { res.status(400).json({ error: 'Informe a fonte (source)' }); return }
+  try {
+    const contentId = await contentTarget(req, res); if (!contentId) return
+    const removed = await deleteKnowledgeSource(contentId, source)
+    if (!removed) { res.status(404).json({ error: 'Fonte não encontrada' }); return }
+    res.json({ ok: true, removed })
+  } catch (err) { fail(res, err) }
+})
+
+// POST /accounts/:accountId/auto-reply/simulate — testa o agente com um e-mail fictício (só shadow/test).
+router.post('/accounts/:accountId/auto-reply/simulate', async (req: AuthRequest, res: Response) => {
+  const parsed = SimulateSchema.safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.flatten() }); return }
+  try {
+    if (!(await ownsAccount(req.userId!, req.params.accountId))) { res.status(404).json({ error: 'Conta não encontrada' }); return }
+    res.json(await simulateIncoming(req.params.accountId, parsed.data))
+  } catch (err) {
+    if (err instanceof SimulationError) { res.status(409).json({ error: err.message }); return }
+    fail(res, err)
+  }
 })
 
 // GET /admin/auto-reply/overview?emails=a@x,b@y&domain=x.com&withAgent=1&readiness=1
@@ -103,29 +185,7 @@ router.put('/admin/auto-reply/:accountId', requireAdmin, async (req: AuthRequest
   const parsed = ConfigSchema.safeParse(req.body)
   if (!parsed.success) { res.status(400).json({ error: parsed.error.flatten() }); return }
   try {
-    const account = await prisma.mailAccount.findUnique({ where: { id: req.params.accountId }, select: { id: true } })
-    if (!account) { res.status(404).json({ error: 'Conta não encontrada' }); return }
-    const owner = parsed.data.knowledgeAccountId
-    if (owner) {
-      if (owner === account.id) { res.status(400).json({ error: 'knowledgeAccountId não pode ser a própria caixa' }); return }
-      const ownerCfg = await prisma.autoReplyConfig.findUnique({ where: { accountId: owner }, select: { knowledgeAccountId: true } })
-      if (!ownerCfg) { res.status(400).json({ error: 'Caixa dona do conteúdo não tem configuração do agente' }); return }
-      if (ownerCfg.knowledgeAccountId) { res.status(400).json({ error: 'A caixa dona não pode apontar para outra (sem encadeamento)' }); return }
-    }
-    // Modo live só liga depois de passar na verificação de prontidão (bloqueios).
-    if (parsed.data.mode === 'live') {
-      const readiness = await checkReadiness(account.id)
-      if (!readiness.ok) { res.status(409).json({ error: 'Caixa não está pronta para o modo live', readiness }); return }
-    }
-    const prev = await prisma.autoReplyConfig.findUnique({ where: { accountId: account.id }, select: { mode: true } })
-    const enteringLive = parsed.data.mode === 'live' && prev?.mode !== 'live'
-    const data = {
-      ...parsed.data, testRecipient: parsed.data.testRecipient ?? null, knowledgeAccountId: parsed.data.knowledgeAccountId ?? null,
-      ...(enteringLive ? { metricsSince: new Date() } : {}),
-    }
-    res.json(await prisma.autoReplyConfig.upsert({
-      where: { accountId: account.id }, create: { accountId: account.id, ...data }, update: data,
-    }))
+    res.json(await applyConfig(req.params.accountId, parsed.data))
   } catch (err) { fail(res, err) }
 })
 

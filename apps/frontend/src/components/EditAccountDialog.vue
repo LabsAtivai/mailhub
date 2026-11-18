@@ -1,7 +1,14 @@
 <template>
   <Dialog :visible="visible" @update:visible="$emit('update:visible', $event)"
-    header="Editar conta de e-mail" modal style="width:500px" :closable="true">
+    header="Editar conta de e-mail" modal style="width:560px" :closable="true">
 
+    <Tabs v-model:value="tab">
+      <TabList>
+        <Tab value="conta">Conta</Tab>
+        <Tab value="agente"><i class="pi pi-android" style="margin-right:.35rem"></i>Agente</Tab>
+      </TabList>
+      <TabPanels>
+        <TabPanel value="conta">
     <div class="form">
       <div class="field">
         <label>Nome de exibição *</label>
@@ -70,18 +77,27 @@
 
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
     </div>
+        </TabPanel>
+        <TabPanel value="agente">
+          <AgentTab :account-id="account?.id ?? null" :active="visible && tab === 'agente'" />
+        </TabPanel>
+      </TabPanels>
+    </Tabs>
 
     <template #footer>
-      <div class="footer-left">
-        <Button v-if="!confirmDelete" label="Remover conta" text severity="danger" @click="confirmDelete = true" />
-        <template v-else>
-          <span class="confirm-text">Tem certeza?</span>
-          <Button label="Sim, remover" severity="danger" size="small" :loading="deleting" @click="remove" />
-          <Button label="Cancelar" text size="small" @click="confirmDelete = false" />
-        </template>
-      </div>
-      <Button label="Cancelar" text @click="$emit('update:visible', false)" />
-      <Button label="Salvar" :loading="saving" @click="save" />
+      <template v-if="tab === 'conta'">
+        <div class="footer-left">
+          <Button v-if="!confirmDelete" label="Remover conta" text severity="danger" @click="confirmDelete = true" />
+          <template v-else>
+            <span class="confirm-text">Tem certeza?</span>
+            <Button label="Sim, remover" severity="danger" size="small" :loading="deleting" @click="remove" />
+            <Button label="Cancelar" text size="small" @click="confirmDelete = false" />
+          </template>
+        </div>
+        <Button label="Cancelar" text @click="$emit('update:visible', false)" />
+        <Button label="Salvar" :loading="saving" @click="save" />
+      </template>
+      <Button v-else label="Fechar" text @click="$emit('update:visible', false)" />
     </template>
   </Dialog>
 </template>
@@ -96,6 +112,12 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
 import ToggleSwitch from 'primevue/toggleswitch'
+import Tabs from 'primevue/tabs'
+import TabList from 'primevue/tablist'
+import Tab from 'primevue/tab'
+import TabPanels from 'primevue/tabpanels'
+import TabPanel from 'primevue/tabpanel'
+import AgentTab from './AgentTab.vue'
 import { api } from '../services/api'
 import { extractError } from '../services/errorMessage'
 import type { MailAccount } from '../stores/mail'
@@ -117,12 +139,13 @@ const form = reactive({
   forwardTo: '',
 })
 
+const tab = ref('conta')
 const saving = ref(false)
 const deleting = ref(false)
 const confirmDelete = ref(false)
 const error = ref('')
 
-watch(() => props.visible, () => { confirmDelete.value = false; error.value = '' })
+watch(() => props.visible, () => { confirmDelete.value = false; error.value = ''; tab.value = 'conta' })
 
 watch(() => props.account, (acc) => {
   if (!acc) return
