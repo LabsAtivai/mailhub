@@ -99,6 +99,10 @@
         <i class="pi pi-android" style="font-size:.8rem"></i> Métricas
       </button>
 
+      <button class="add-label-btn admin-btn" @click="router.push('/agente')">
+        <i class="pi pi-sliders-h" style="font-size:.8rem"></i> Agente
+      </button>
+
       <button v-if="auth.isAdmin" class="add-label-btn admin-btn" @click="router.push('/admin')">
         <i class="pi pi-cog" style="font-size:.8rem"></i> Painel Admin
       </button>
