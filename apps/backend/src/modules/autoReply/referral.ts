@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma'
+import { tagAnsweredByAgent } from './label'
 import { scope } from '../../lib/logger'
 import { generateWithInstructions } from '../ai/openaiClient'
 import { messageUseCases } from '../messages/useCases'
@@ -182,6 +183,7 @@ export async function approveReferral(logId: string, editedDraft?: string) {
     await prisma.autoReplyLog.update({ where: { id: logId }, data: { status: 'referral_pending', reason: reason.slice(0, 300) } })
     throw new ReferralError(`Falha no envio: ${reason}`)
   }
+  await tagAnsweredByAgent(account.userId, row.messageId)
   return prisma.autoReplyLog.update({
     where: { id: logId },
     data: { status: 'referral_sent', draft, sentTo: `${row.referredEmail} (cc ${row.fromEmail})`, reason: null },

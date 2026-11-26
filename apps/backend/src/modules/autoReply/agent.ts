@@ -16,6 +16,7 @@ import { REFERRAL_INTRO_INSTRUCTIONS, buildReferralIntroPrompt } from './referra
 import { appendPhoneReferral } from './sheets'
 import { detectLanguage } from './language'
 import { groundDraft } from './grounding'
+import { tagAnsweredByAgent } from './label'
 import { isAutomatic, isSelf, isStale, looksLikeOptOut, threadKeyOf, unwrapForwarded, type SkipReason } from './filters'
 
 const log = scope('autoReply')
@@ -296,6 +297,8 @@ async function processMessage(accountId: string, cfg: AgentConfig, msg: Incoming
     })
     await finish(live ? 'sent' : 'test_sent', { draft, reason: groundFlag ?? groundNote, sentTo: to, attachment: attachment?.filename, ...phoneFields })
     log.info({ accountId, messageId, mode: cfg.mode }, 'auto reply sent')
+    // Só em live: em test o lead não recebeu resposta.
+    if (live) await tagAnsweredByAgent(msg.folder.account.userId, messageId)
     // Telefone indicado sem e-mail: a equipe liga. Só em live (em teste o endereço é fictício) e nunca derruba a resposta.
     if (live && phoneReferral?.phone) {
       await appendPhoneReferral({
