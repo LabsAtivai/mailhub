@@ -24,11 +24,8 @@ import adminRoutes from './modules/admin/routes'
 import autoReplyRoutes from './modules/autoReply/routes'
 import { onNewMessage as autoReplyOnNew, onBodyReady as autoReplyOnBody } from './modules/autoReply/agent'
 import { syncPendingSuppressions } from './modules/autoReply/snov'
-import aiRoutes from './modules/ai/routes'
-import clientRoutes from './modules/clients/routes'
 import negativacaoRoutes from './modules/negativacao/routes'
 import largeAttachmentRoutes from './modules/largeAttachments/routes'
-import { aiUseCases } from './modules/ai/useCases'
 
 const app = express()
 app.set('trust proxy', 1)
@@ -82,8 +79,6 @@ app.use('/accounts', folderRoutes)
 // barrado com 401 antes de nunca alcançar a rota /large-attachments/:token.
 app.use('/', largeAttachmentRoutes)
 app.use('/', messageRoutes)
-app.use('/', aiRoutes)
-app.use('/', clientRoutes)
 app.use('/labels', labelRoutes)
 app.use('/negativacao', negativacaoRoutes)
 app.use('/', autoReplyRoutes)
@@ -165,9 +160,6 @@ redisSub.on('message', (channel: string, message: string) => {
       )
       forwardIfEnabled(payload.accountId, payload.messageId).catch(err =>
         logger.error({ err, accountId: payload.accountId, messageId: payload.messageId }, 'auto-forward error')
-      )
-      aiUseCases.indexMessageIfSent(payload.messageId).catch(err =>
-        logger.error({ err, accountId: payload.accountId, messageId: payload.messageId }, 'ai auto-index error')
       )
     }
   } catch (err) {

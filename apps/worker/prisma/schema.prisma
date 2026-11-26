@@ -178,10 +178,8 @@ model MessageLabel {
   @@index([labelId])
 }
 
-// Questionário/kickoff por cliente (identificado pelo domínio do e-mail),
-// usado como contexto de prioridade máxima na geração de resposta por IA —
-// mantém a resposta alinhada ao que foi combinado/escopado com aquele cliente
-// especificamente, além do estilo geral puxado do histórico de Sent.
+// Sem uso desde a remoção do AtivaWriter. Mantida porque removê-la faria o
+// `prisma db push` do boot tentar apagar a tabela e os dados.
 model ClientProfile {
   id         String      @id @default(uuid())
   accountId  String
@@ -198,7 +196,7 @@ model ClientProfile {
 // Respondedor automático por caixa. `mode`: off | shadow (só gera rascunho no
 // log) | test (envia, mas sempre pra testRecipient) | live (envia ao remetente).
 // A base de conhecimento (ClientKnowledgeChunk, pgvector) é criada via SQL em
-// modules/autoReply/knowledge.ts — mesmo esquema do MessageEmbedding.
+// modules/autoReply/knowledge.ts.
 model AutoReplyConfig {
   accountId     String      @id
   mode          String      @default("off")
@@ -273,9 +271,8 @@ model AutoReplyLog {
   @@index([accountId, referredEmail])
 }
 
-// Embedding do corpo de mensagens da pasta Sent, usado na busca semântica da geração
-// de rascunho por IA. Declarada para o `prisma db push` do boot não tentar apagar a
-// tabela; o acesso continua por SQL (modules/ai/repository.ts).
+// Sem uso desde a remoção do AtivaWriter. Mantida porque removê-la faria o
+// `prisma db push` do boot tentar apagar a tabela.
 model MessageEmbedding {
   messageId String                      @id
   embedding Unsupported("vector(1536)")

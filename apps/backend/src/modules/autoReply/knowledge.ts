@@ -25,8 +25,7 @@ export function chunkText(text: string): string[] {
   return chunks.filter(c => c.length > 20)
 }
 
-// Mesmo esquema do MessageEmbedding: tabela fora do Prisma (tipo vector), criada
-// sob demanda. Toda consulta filtra por accountId — nunca há busca cruzada
+// Tabela com tipo vector, acessada por SQL e criada sob demanda. Toda consulta filtra por accountId — nunca há busca cruzada
 // entre clientes.
 async function ensureTable() {
   await prisma.$executeRawUnsafe(`CREATE EXTENSION IF NOT EXISTS vector`)
