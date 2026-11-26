@@ -115,6 +115,7 @@ model Message {
   folder         Folder         @relation(fields: [folderId], references: [id], onDelete: Cascade)
   attachments    Attachment[]
   labels         MessageLabel[]
+  embedding      MessageEmbedding?
 
   @@unique([accountId, folderId, uid])
   @@index([folderId, date(sort: Desc)])
@@ -270,6 +271,17 @@ model AutoReplyLog {
   @@index([accountId, createdAt])
   @@index([accountId, fromEmail, threadKey, createdAt])
   @@index([accountId, referredEmail])
+}
+
+// Embedding do corpo de mensagens da pasta Sent, usado na busca semântica da geração
+// de rascunho por IA. Declarada para o `prisma db push` do boot não tentar apagar a
+// tabela; o acesso continua por SQL (modules/ai/repository.ts).
+model MessageEmbedding {
+  messageId String                      @id
+  embedding Unsupported("vector(1536)")
+  model     String
+  createdAt DateTime                    @default(now())
+  message   Message                     @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }
 
 // Base de conhecimento do respondedor automático (modules/autoReply/knowledge.ts).
