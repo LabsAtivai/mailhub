@@ -109,6 +109,7 @@ import Tag from 'primevue/tag'
 import ProgressSpinner from 'primevue/progressspinner'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useConfirm } from 'primevue/useconfirm'
+import { useToast } from 'primevue/usetoast'
 import { useCrmStore, type CrmStage } from '../stores/crm'
 import { extractError } from '../services/errorMessage'
 
@@ -116,6 +117,7 @@ const route = useRoute()
 const router = useRouter()
 const crm = useCrmStore()
 const confirm = useConfirm()
+const toast = useToast()
 
 const pipelineId = computed(() => route.params.pipelineId as string)
 const focusedStageId = ref<string | null>(null)
@@ -185,9 +187,12 @@ function confirmDeleteStage(stage: CrmStage) {
     accept: async () => {
       try {
         await crm.deleteStage(pipelineId.value, stage.id)
-      } catch {
-        // backend recusa com 409 se tiver boxes; estado local já reflete isso ao recarregar
-        await crm.fetchPipelineDetail(pipelineId.value)
+      } catch (e) {
+        // 409 (tem boxes) não muda nada no servidor — nada a recarregar aqui.
+        // fetchPipelineDetail() limpa boxesByStage de TODAS as etapas (é
+        // pensado pra troca de pipeline), então chamá-lo aqui sem recarregar
+        // os boxes de novo deixava a lista inteira em branco até um F5.
+        toast.add({ severity: 'error', summary: 'Não foi possível excluir a etapa', detail: extractError(e, 'Tente de novo'), life: 5000 })
       }
     },
   })
