@@ -52,32 +52,38 @@
             severity="danger" v-tooltip="'Excluir etapa'" @click="confirmDeleteStage(s)" />
         </div>
 
-        <table class="box-table">
-          <thead>
-            <tr>
-              <th class="select-col" v-if="crm.currentPipeline.myRole !== 'viewer'">
-                <Checkbox :modelValue="allSelectedIn(s.id)" binary @update:modelValue="v => toggleSelectStage(s.id, v)" />
-              </th>
-              <th>Nome</th>
-              <th>Responsáveis</th>
-              <th>Anotações</th>
-              <th>Atividade</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="box in crm.stageList(s.id).items" :key="box.id" class="box-row" @click="router.push(`/crm/${pipelineId}/box/${box.id}`)">
-              <td class="select-col" v-if="crm.currentPipeline.myRole !== 'viewer'" @click.stop>
+        <div class="box-grid-row box-grid-header">
+          <span class="select-col" v-if="crm.currentPipeline.myRole !== 'viewer'">
+            <Checkbox :modelValue="allSelectedIn(s.id)" binary @update:modelValue="v => toggleSelectStage(s.id, v)" />
+          </span>
+          <span v-else class="select-col"></span>
+          <span>Nome</span>
+          <span>Responsáveis</span>
+          <span>Anotações</span>
+          <span>Atividade</span>
+        </div>
+
+        <!-- Virtualiza só quando compensa (grupos grandes, ex. um pipeline
+             migrado do Streak com milhares de boxes) — abaixo disso, fica
+             no fluxo normal da página (sem altura fixa/scroll próprio). -->
+        <VirtualScroller :items="crm.stageList(s.id).items" :itemSize="37"
+          :disabled="crm.stageList(s.id).items.length <= 30"
+          :style="crm.stageList(s.id).items.length > 30 ? 'height:420px' : undefined" class="box-scroller">
+          <template #item="{ item: box }">
+            <div class="box-grid-row box-row" @click="router.push(`/crm/${pipelineId}/box/${box.id}`)">
+              <span class="select-col" v-if="crm.currentPipeline.myRole !== 'viewer'" @click.stop>
                 <Checkbox :modelValue="selectedIds.has(box.id)" binary @update:modelValue="v => toggleSelect(box.id, v)" />
-              </td>
-              <td>{{ box.name }}</td>
-              <td>
+              </span>
+              <span v-else class="select-col"></span>
+              <span class="cell-ellipsis">{{ box.name }}</span>
+              <span class="cell-ellipsis">
                 <span v-for="a in box.assignees" :key="a.userId" class="assignee-chip">{{ a.user.name || a.user.email }}</span>
-              </td>
-              <td class="notes-preview">{{ box.notes ? box.notes.slice(0, 60) : '—' }}</td>
-              <td><i class="pi pi-comments" /> {{ box._count.activities }}</td>
-            </tr>
-          </tbody>
-        </table>
+              </span>
+              <span class="notes-preview cell-ellipsis">{{ box.notes ? box.notes.slice(0, 60) : '—' }}</span>
+              <span><i class="pi pi-comments" /> {{ box._count.activities }}</span>
+            </div>
+          </template>
+        </VirtualScroller>
 
         <div class="add-box-row" v-if="crm.currentPipeline.myRole !== 'viewer'">
           <InputText v-model="newBoxName[s.id]" placeholder="Adicionar caixa"
@@ -137,6 +143,7 @@ import Tag from 'primevue/tag'
 import Select from 'primevue/select'
 import MultiSelect from 'primevue/multiselect'
 import Checkbox from 'primevue/checkbox'
+import VirtualScroller from 'primevue/virtualscroller'
 import ProgressSpinner from 'primevue/progressspinner'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useConfirm } from 'primevue/useconfirm'
@@ -394,16 +401,27 @@ onUnmounted(() => crm.leavePipeline())
 .stage-group-name { font-weight: 600; }
 .stage-group-count { color: var(--p-text-muted-color); font-size: .85rem; flex: 1; }
 
-.box-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
-.box-table th { text-align: left; font-weight: 500; color: var(--p-text-muted-color); font-size: .72rem; padding: .3rem .5rem; border-bottom: 1px solid var(--p-surface-200); }
+/* Lista como grid de divs (não <table>) — o VirtualScroller precisa
+   posicionar cada linha livremente (translateY), o que não funciona com
+   layout nativo de tabela (linhas/colunas calculadas pelo navegador). */
+.box-grid-row {
+  display: grid; grid-template-columns: 2rem 1fr 180px 220px 90px;
+  align-items: center; gap: .4rem; font-size: .85rem; padding: .4rem .5rem;
+  border-bottom: 1px solid var(--p-surface-100);
+}
+.box-grid-header {
+  font-weight: 500; color: var(--p-text-muted-color); font-size: .72rem;
+  border-bottom: 1px solid var(--p-surface-200); padding: .3rem .5rem;
+}
 .box-row { cursor: pointer; }
 .box-row:hover { background: var(--p-surface-50); }
-.box-row td { padding: .4rem .5rem; border-bottom: 1px solid var(--p-surface-100); }
+.cell-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes-preview { color: var(--p-text-muted-color); }
 .assignee-chip {
   display: inline-block; background: var(--p-surface-100); border-radius: 10px;
   padding: .05rem .5rem; font-size: .72rem; margin-right: .25rem;
 }
+.box-scroller { overflow-y: auto; }
 .add-box-row { padding: .4rem .5rem; }
 .load-more-row { padding: .3rem .5rem; }
 .field { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
