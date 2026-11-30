@@ -85,6 +85,20 @@
         </div>
 
         <div class="field">
+          <label>E-mails vinculados</label>
+          <ul class="file-list" v-if="crm.currentBox.emailLinks.length">
+            <li v-for="e in crm.currentBox.emailLinks" :key="e.id" class="file-row">
+              <i class="pi pi-envelope"></i>
+              <span class="file-name" v-tooltip="e.fromEmail ?? ''">{{ e.subject || '(sem assunto)' }}</span>
+              <span class="file-size">{{ e.date ? new Date(e.date).toLocaleDateString('pt-BR') : '' }}</span>
+              <Button v-if="!readOnly" icon="pi pi-times" text rounded size="small" severity="danger"
+                v-tooltip="'Desvincular'" @click="removeEmailLink(e.id)" />
+            </li>
+          </ul>
+          <span v-else class="file-empty">Nenhum e-mail vinculado</span>
+        </div>
+
+        <div class="field">
           <label>Anotações</label>
           <Textarea v-model="notesDraft" rows="6" autoResize fluid :disabled="readOnly" @blur="saveNotes" />
         </div>
@@ -274,6 +288,17 @@ async function unlinkBox(targetId: string) {
   if (!crm.currentBox) return
   const ids = crm.currentBox.linksFrom.map(l => l.linkedBoxId).filter(id => id !== targetId)
   await withErrorToast(() => crm.updateBox(boxId.value, { linkedBoxIds: ids }), 'desligar os boxes')
+}
+
+async function removeEmailLink(linkId: string) {
+  if (!crm.currentBox) return
+  await withErrorToast(async () => {
+    await crm.unlinkEmail(boxId.value, linkId)
+    if (crm.currentBox) {
+      crm.currentBox.emailLinks = crm.currentBox.emailLinks.filter(e => e.id !== linkId)
+      crm.currentBox._count.emailLinks = Math.max(0, crm.currentBox._count.emailLinks - 1)
+    }
+  }, 'desvincular o e-mail')
 }
 
 function confirmDelete() {

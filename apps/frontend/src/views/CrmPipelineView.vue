@@ -63,7 +63,10 @@
             <div class="kanban-card-name">{{ box.name }}</div>
             <div class="kanban-card-meta">
               <span v-for="a in box.assignees" :key="a.userId" class="assignee-chip">{{ a.user.name || a.user.email }}</span>
-              <span class="kanban-card-activity"><i class="pi pi-comments" /> {{ box._count.activities }}</span>
+              <span class="kanban-card-activity">
+                <i class="pi pi-comments" /> {{ box._count.activities }}
+                <template v-if="box._count.emailLinks"><i class="pi pi-envelope" /> {{ box._count.emailLinks }}</template>
+              </span>
             </div>
           </div>
           <Button v-if="crm.stageList(s.id).nextCursor" label="Carregar mais" text size="small"
@@ -94,6 +97,7 @@
           <span>Responsáveis</span>
           <span>Anotações</span>
           <span>Atividade</span>
+          <span>E-mails</span>
         </div>
 
         <!-- Virtualiza só quando compensa (grupos grandes, ex. um pipeline
@@ -114,6 +118,9 @@
               </span>
               <span class="notes-preview cell-ellipsis">{{ box.notes ? box.notes.slice(0, 60) : '—' }}</span>
               <span><i class="pi pi-comments" /> {{ box._count.activities }}</span>
+              <span class="email-col" v-tooltip="box._count.emailLinks ? `${box._count.emailLinks} e-mail(s), último em ${lastEmailLabel(box)}` : 'nenhum e-mail vinculado'">
+                <i class="pi pi-envelope" /> {{ box._count.emailLinks }}<template v-if="box._count.emailLinks"> · {{ lastEmailLabel(box) }}</template>
+              </span>
             </div>
           </template>
         </VirtualScroller>
@@ -181,8 +188,15 @@ import ProgressSpinner from 'primevue/progressspinner'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { useCrmStore, type CrmStage } from '../stores/crm'
+import { useCrmStore, type CrmStage, type CrmBoxSummary } from '../stores/crm'
 import { extractError } from '../services/errorMessage'
+
+// RF24: coluna calculada de e-mail, direto do que já vem no box
+// (emailLinks ordenado desc + _count.emailLinks), sem endpoint próprio.
+function lastEmailLabel(box: CrmBoxSummary) {
+  const d = box.emailLinks?.[0]?.date
+  return d ? new Date(d).toLocaleDateString('pt-BR') : '—'
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -458,10 +472,11 @@ onUnmounted(() => crm.leavePipeline())
    posicionar cada linha livremente (translateY), o que não funciona com
    layout nativo de tabela (linhas/colunas calculadas pelo navegador). */
 .box-grid-row {
-  display: grid; grid-template-columns: 2rem 1fr 180px 220px 90px;
+  display: grid; grid-template-columns: 2rem 1fr 180px 220px 90px 120px;
   align-items: center; gap: .4rem; font-size: .85rem; padding: .4rem .5rem;
   border-bottom: 1px solid var(--p-surface-100);
 }
+.email-col { color: var(--p-text-muted-color); font-size: .78rem; white-space: nowrap; }
 .box-grid-header {
   font-weight: 500; color: var(--p-text-muted-color); font-size: .72rem;
   border-bottom: 1px solid var(--p-surface-200); padding: .3rem .5rem;

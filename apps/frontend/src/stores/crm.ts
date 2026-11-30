@@ -40,6 +40,9 @@ export interface CrmBoxSummary {
   followers: { userId: string; level: string; user: CrmUser }[]
   linksFrom: { linkedBoxId: string; linkedBox: { id: string; name: string; pipelineId: string } }[]
   files: CrmFile[]
+  // Ordenado por data desc no backend (ver boxInclude em repository.ts) —
+  // emailLinks[0] é sempre o e-mail mais recente, usado pra RF24.
+  emailLinks: { id: string; subject: string | null; fromEmail: string | null; date: string | null }[]
   _count: { activities: number; files: number; emailLinks: number }
 }
 
