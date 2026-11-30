@@ -157,8 +157,9 @@ async function submitNewBox(stageId: string) {
   newBoxName[stageId] = ''
   try {
     await crm.createBox(pipelineId.value, stageId, name)
-  } catch {
+  } catch (e) {
     newBoxName[stageId] = name
+    toast.add({ severity: 'error', summary: 'Não foi possível criar a caixa', detail: extractError(e, 'Tente de novo'), life: 5000 })
   }
 }
 
@@ -200,11 +201,16 @@ function confirmDeleteStage(stage: CrmStage) {
 
 async function onFileSelected(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
+  if (fileInput.value) fileInput.value.value = ''
   if (!file) return
   selectedFile.value = file
-  importPreview.value = await crm.previewImport(pipelineId.value, file)
-  showImportPreview.value = true
-  if (fileInput.value) fileInput.value.value = ''
+  try {
+    importPreview.value = await crm.previewImport(pipelineId.value, file)
+    showImportPreview.value = true
+  } catch (err) {
+    toast.add({ severity: 'error', summary: 'Não foi possível ler o CSV', detail: extractError(err, 'Verifique o arquivo e tente de novo'), life: 6000 })
+    selectedFile.value = null
+  }
 }
 
 function cancelImport() {
@@ -220,6 +226,8 @@ async function confirmImport() {
     await crm.commitImport(pipelineId.value, selectedFile.value)
     for (const s of crm.currentPipeline?.stages ?? []) await crm.fetchBoxes(pipelineId.value, s.id, { reset: true })
     cancelImport()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Não foi possível importar', detail: extractError(e, 'Tente de novo'), life: 6000 })
   } finally {
     importing.value = false
   }

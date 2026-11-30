@@ -3,13 +3,13 @@
     <header class="crm-header">
       <Button icon="pi pi-arrow-left" text rounded @click="router.push(`/crm/${pipelineId}`)" v-tooltip="'Voltar ao pipeline'" />
       <h1>{{ crm.currentBox.name }}</h1>
-      <Button icon="pi pi-trash" text rounded severity="danger" v-tooltip="'Excluir caixa'" @click="confirmDelete" />
+      <Button v-if="!readOnly" icon="pi pi-trash" text rounded severity="danger" v-tooltip="'Excluir caixa'" @click="confirmDelete" />
     </header>
 
     <div class="box-layout">
       <!-- esquerda: atividade -->
       <section class="activity-col">
-        <div class="activity-composer">
+        <div class="activity-composer" v-if="!readOnly">
           <Textarea v-model="newComment" rows="2" autoResize placeholder="Comentar... (@menciona por nome, por enquanto só texto)" fluid />
           <div class="composer-actions">
             <Button label="Tarefa" text size="small" @click="addActivity('task')" />
@@ -95,12 +95,25 @@ import Checkbox from 'primevue/checkbox'
 import ProgressSpinner from 'primevue/progressspinner'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useConfirm } from 'primevue/useconfirm'
+import { useToast } from 'primevue/usetoast'
 import { useCrmStore, type CrmActivity } from '../stores/crm'
+import { extractError } from '../services/errorMessage'
 
 const route = useRoute()
 const router = useRouter()
 const crm = useCrmStore()
 const confirm = useConfirm()
+const toast = useToast()
+
+// Conflito de versão (409, AT05) ou qualquer outra falha ao salvar: sem isso,
+// a edição falhava em silêncio — o campo parecia salvo mas não tinha ido.
+async function withErrorToast(action: () => Promise<unknown>, what: string) {
+  try {
+    await action()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: `Não foi possível ${what}`, detail: extractError(e, 'Recarregue a página e tente de novo'), life: 6000 })
+  }
+}
 
 const pipelineId = computed(() => route.params.pipelineId as string)
 const boxId = computed(() => route.params.boxId as string)
@@ -137,33 +150,35 @@ async function load() {
 
 async function saveNotes() {
   if (readOnly.value || notesDraft.value === crm.currentBox?.notes) return
-  await crm.updateBox(boxId.value, { notes: notesDraft.value })
+  await withErrorToast(() => crm.updateBox(boxId.value, { notes: notesDraft.value }), 'salvar as anotações')
 }
 
 async function onStageChange(stageId: string) {
-  await crm.updateBox(boxId.value, { stageId })
+  await withErrorToast(() => crm.updateBox(boxId.value, { stageId }), 'mudar a etapa')
 }
 
 async function onAssigneesChange(ids: string[]) {
-  await crm.updateBox(boxId.value, { assigneeIds: ids })
+  await withErrorToast(() => crm.updateBox(boxId.value, { assigneeIds: ids }), 'atualizar os responsáveis')
 }
 
 async function onFollowersChange(ids: string[]) {
-  await crm.updateBox(boxId.value, { followers: ids.map(userId => ({ userId, level: 'full' })) })
+  await withErrorToast(() => crm.updateBox(boxId.value, { followers: ids.map(userId => ({ userId, level: 'full' })) }), 'atualizar os seguidores')
 }
 
 async function onFieldChange(columnId: string, value: unknown) {
   const fields = { ...(crm.currentBox?.fields ?? {}), [columnId]: value }
-  await crm.updateBox(boxId.value, { fields })
+  await withErrorToast(() => crm.updateBox(boxId.value, { fields }), 'salvar o campo')
 }
 
 async function addActivity(type: string) {
   if (type === 'comment') {
     if (!newComment.value.trim()) return
-    await crm.createActivity(boxId.value, 'comment', { text: newComment.value.trim() })
-    newComment.value = ''
+    await withErrorToast(async () => {
+      await crm.createActivity(boxId.value, 'comment', { text: newComment.value.trim() })
+      newComment.value = ''
+    }, 'comentar')
   } else {
-    await crm.createActivity(boxId.value, type, {})
+    await withErrorToast(() => crm.createActivity(boxId.value, type, {}), 'registrar a atividade')
   }
 }
 
@@ -193,8 +208,10 @@ function confirmDelete() {
     acceptLabel: 'Excluir',
     rejectLabel: 'Cancelar',
     accept: async () => {
-      await crm.deleteBox(boxId.value, pipelineId.value)
-      router.push(`/crm/${pipelineId.value}`)
+      await withErrorToast(async () => {
+        await crm.deleteBox(boxId.value, pipelineId.value)
+        router.push(`/crm/${pipelineId.value}`)
+      }, 'excluir a caixa')
     },
   })
 }
