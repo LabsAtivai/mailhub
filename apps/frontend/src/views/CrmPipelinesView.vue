@@ -10,6 +10,12 @@
       <Skeleton v-for="n in 4" :key="n" height="5.5rem" borderRadius="12px" />
     </div>
 
+    <div v-else-if="loadError" class="empty-state">
+      <i class="pi pi-exclamation-triangle" style="font-size:2rem;opacity:.3"></i>
+      <span>{{ loadError }}</span>
+      <Button label="Tentar de novo" text @click="load" />
+    </div>
+
     <div v-else-if="crm.pipelines.length === 0" class="empty-state">
       <i class="pi pi-sitemap" style="font-size:2rem;opacity:.3"></i>
       <span>Nenhum pipeline ainda. Crie o primeiro.</span>
@@ -94,7 +100,17 @@ async function submit() {
   }
 }
 
-onMounted(() => { crm.fetchPipelines() })
+const loadError = ref('')
+async function load() {
+  loadError.value = ''
+  try {
+    await crm.fetchPipelines()
+  } catch (e) {
+    loadError.value = extractError(e, 'Erro ao carregar os pipelines')
+  }
+}
+
+onMounted(load)
 </script>
 
 <style scoped>

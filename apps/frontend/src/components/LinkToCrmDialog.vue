@@ -64,9 +64,15 @@ const error = ref('')
 const linkedBoxes = ref<{ boxId: string; pipelineId: string; boxName: string }[]>([])
 
 async function onPipelineChange(id: string) {
-  const detail = await crm.fetchPipelineDetail(id)
-  stageOptions.value = detail.stages
-  stageId.value = detail.stages[0]?.id ?? null
+  try {
+    const detail = await crm.fetchPipelineDetail(id)
+    stageOptions.value = detail.stages
+    stageId.value = detail.stages[0]?.id ?? null
+  } catch (e) {
+    error.value = extractError(e, 'Erro ao carregar as etapas do pipeline')
+    stageOptions.value = []
+    stageId.value = null
+  }
 }
 
 async function refreshLinked() {
