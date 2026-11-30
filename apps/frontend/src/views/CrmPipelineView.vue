@@ -11,6 +11,18 @@
       <input ref="fileInput" type="file" accept=".csv" hidden @change="onFileSelected" />
     </header>
 
+    <!-- barra de ação em lote: só aparece com alguma caixa selecionada -->
+    <div class="batch-bar" v-if="selectedIds.size > 0">
+      <span>{{ selectedIds.size }} selecionada{{ selectedIds.size === 1 ? '' : 's' }}</span>
+      <Select v-model="batchStageId" :options="crm.currentPipeline.stages" optionLabel="name" optionValue="id"
+        placeholder="Mover para etapa..." style="min-width:200px" />
+      <Button label="Mover" size="small" :disabled="!batchStageId" :loading="batchLoading" @click="applyBatchStage" />
+      <MultiSelect v-model="batchAssigneeIds" :options="crm.users" optionLabel="name" optionValue="id"
+        display="chip" placeholder="Atribuir a..." style="min-width:220px" />
+      <Button label="Atribuir" size="small" :disabled="!batchAssigneeIds.length" :loading="batchLoading" @click="applyBatchAssignees" />
+      <Button label="Cancelar seleção" text size="small" @click="clearSelection" />
+    </div>
+
     <!-- faixa de etapas -->
     <div class="stage-strip">
       <button v-for="s in crm.currentPipeline.stages" :key="s.id"
@@ -33,6 +45,9 @@
         <table class="box-table">
           <thead>
             <tr>
+              <th class="select-col" v-if="crm.currentPipeline.myRole !== 'viewer'">
+                <Checkbox :modelValue="allSelectedIn(s.id)" binary @update:modelValue="v => toggleSelectStage(s.id, v)" />
+              </th>
               <th>Nome</th>
               <th>Responsáveis</th>
               <th>Anotações</th>
@@ -41,6 +56,9 @@
           </thead>
           <tbody>
             <tr v-for="box in crm.stageList(s.id).items" :key="box.id" class="box-row" @click="router.push(`/crm/${pipelineId}/box/${box.id}`)">
+              <td class="select-col" v-if="crm.currentPipeline.myRole !== 'viewer'" @click.stop>
+                <Checkbox :modelValue="selectedIds.has(box.id)" binary @update:modelValue="v => toggleSelect(box.id, v)" />
+              </td>
               <td>{{ box.name }}</td>
               <td>
                 <span v-for="a in box.assignees" :key="a.userId" class="assignee-chip">{{ a.user.name || a.user.email }}</span>
@@ -106,6 +124,9 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
+import Select from 'primevue/select'
+import MultiSelect from 'primevue/multiselect'
+import Checkbox from 'primevue/checkbox'
 import ProgressSpinner from 'primevue/progressspinner'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useConfirm } from 'primevue/useconfirm'
@@ -131,6 +152,11 @@ const showImportPreview = ref(false)
 const importing = ref(false)
 const importPreview = ref<{ totalRows: number; toCreate: number; toSkip: number; rejected: { line: number; reason: string }[]; rejectedCount: number } | null>(null)
 
+const selectedIds = reactive(new Set<string>())
+const batchStageId = ref<string | null>(null)
+const batchAssigneeIds = ref<string[]>([])
+const batchLoading = ref(false)
+
 // Sem etapa focada: mostra as primeiras com boxes ativos (ou todas, se poucas),
 // pra não tentar paginar 10+ grupos de uma vez. Clicar numa etapa na faixa foca só ela.
 const visibleStages = computed<CrmStage[]>(() => {
@@ -144,10 +170,71 @@ function focusStage(id: string) {
 }
 
 async function loadAll() {
+  clearSelection()
   await crm.fetchPipelineDetail(pipelineId.value)
   crm.joinPipeline(pipelineId.value)
+  await crm.fetchUsers()
   for (const s of crm.currentPipeline?.stages ?? []) {
     await crm.fetchBoxes(pipelineId.value, s.id, { reset: true })
+  }
+}
+
+function toggleSelect(boxId: string, checked: boolean) {
+  if (checked) selectedIds.add(boxId)
+  else selectedIds.delete(boxId)
+}
+
+function allSelectedIn(stageId: string): boolean {
+  const items = crm.stageList(stageId).items
+  return items.length > 0 && items.every(b => selectedIds.has(b.id))
+}
+
+function toggleSelectStage(stageId: string, checked: boolean) {
+  for (const b of crm.stageList(stageId).items) {
+    if (checked) selectedIds.add(b.id)
+    else selectedIds.delete(b.id)
+  }
+}
+
+function clearSelection() {
+  selectedIds.clear()
+  batchStageId.value = null
+  batchAssigneeIds.value = []
+}
+
+// batchUpdateBoxes() já limpa o cache de boxes de todas as etapas (igual
+// fetchPipelineDetail faz) — precisa recarregar depois, senão a lista some.
+async function refreshLoadedStages() {
+  for (const s of crm.currentPipeline?.stages ?? []) {
+    await crm.fetchBoxes(pipelineId.value, s.id, { reset: true })
+  }
+}
+
+async function applyBatchStage() {
+  if (!batchStageId.value) return
+  batchLoading.value = true
+  try {
+    await crm.batchUpdateBoxes(pipelineId.value, [...selectedIds], { stageId: batchStageId.value })
+    await refreshLoadedStages()
+    clearSelection()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Não foi possível mover as caixas', detail: extractError(e, 'Tente de novo'), life: 6000 })
+  } finally {
+    batchLoading.value = false
+  }
+}
+
+async function applyBatchAssignees() {
+  if (!batchAssigneeIds.value.length) return
+  batchLoading.value = true
+  try {
+    await crm.batchUpdateBoxes(pipelineId.value, [...selectedIds], { assigneeIds: batchAssigneeIds.value })
+    await refreshLoadedStages()
+    clearSelection()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Não foi possível atribuir as caixas', detail: extractError(e, 'Tente de novo'), life: 6000 })
+  } finally {
+    batchLoading.value = false
   }
 }
 
@@ -283,4 +370,12 @@ onUnmounted(() => crm.leavePipeline())
 .field { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
 .field label { font-size: .8rem; font-weight: 500; }
 .import-rejected { font-size: .8rem; color: var(--p-text-muted-color); }
+
+.batch-bar {
+  display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+  padding: .5rem .75rem; margin-bottom: .75rem; border-radius: 8px;
+  background: var(--p-primary-50); border: 1px solid var(--p-primary-200);
+  font-size: .85rem; font-weight: 500;
+}
+.select-col { width: 2rem; text-align: center; }
 </style>

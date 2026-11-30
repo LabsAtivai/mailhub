@@ -15,21 +15,34 @@
         @update:modelValue="onPipelineChange" />
     </div>
 
-    <div class="field" v-if="stageOptions.length">
+    <div class="field" v-if="pipelineId">
+      <label>O quê</label>
+      <SelectButton v-model="mode" :options="modeOptions" optionLabel="label" optionValue="value" fluid />
+    </div>
+
+    <div class="field" v-if="mode === 'new' && stageOptions.length">
       <label>Etapa</label>
       <Select v-model="stageId" :options="stageOptions" optionLabel="name" optionValue="id" fluid />
     </div>
 
-    <div class="field">
+    <div class="field" v-if="mode === 'new'">
       <label>Nome do novo box</label>
       <InputText v-model="boxName" fluid maxlength="255" />
+    </div>
+
+    <div class="field" v-if="mode === 'existing'">
+      <label>Box já existente</label>
+      <Select v-model="existingBoxId" :options="existingBoxes" optionLabel="name" optionValue="id" filter fluid
+        :loading="loadingExisting" placeholder="Busque pelo nome..." />
     </div>
 
     <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 
     <template #footer>
       <Button label="Cancelar" text @click="$emit('update:visible', false)" />
-      <Button label="Criar e vincular" :loading="submitting" :disabled="!pipelineId || !boxName.trim()" @click="submit" />
+      <Button v-if="mode === 'new'" label="Criar e vincular" :loading="submitting"
+        :disabled="!pipelineId || !boxName.trim()" @click="submit" />
+      <Button v-else label="Vincular" :loading="submitting" :disabled="!existingBoxId" @click="submitExisting" />
     </template>
   </Dialog>
 </template>
@@ -39,10 +52,11 @@ import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import Dialog from 'primevue/dialog'
 import Select from 'primevue/select'
+import SelectButton from 'primevue/selectbutton'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
-import { useCrmStore } from '../stores/crm'
+import { useCrmStore, type CrmBoxSummary } from '../stores/crm'
 import { extractError } from '../services/errorMessage'
 
 const props = defineProps<{
@@ -63,7 +77,15 @@ const submitting = ref(false)
 const error = ref('')
 const linkedBoxes = ref<{ boxId: string; pipelineId: string; boxName: string }[]>([])
 
+const modeOptions = [{ label: 'Criar novo', value: 'new' }, { label: 'Já existente', value: 'existing' }]
+const mode = ref<'new' | 'existing'>('new')
+const existingBoxId = ref<string | null>(null)
+const existingBoxes = ref<CrmBoxSummary[]>([])
+const loadingExisting = ref(false)
+
 async function onPipelineChange(id: string) {
+  existingBoxId.value = null
+  existingBoxes.value = []
   try {
     const detail = await crm.fetchPipelineDetail(id)
     stageOptions.value = detail.stages
@@ -72,6 +94,14 @@ async function onPipelineChange(id: string) {
     error.value = extractError(e, 'Erro ao carregar as etapas do pipeline')
     stageOptions.value = []
     stageId.value = null
+  }
+  loadingExisting.value = true
+  try {
+    existingBoxes.value = await crm.listAllBoxes(id)
+  } catch {
+    existingBoxes.value = []
+  } finally {
+    loadingExisting.value = false
   }
 }
 
@@ -84,6 +114,8 @@ async function refreshLinked() {
 watch(() => props.visible, async (v) => {
   if (!v) return
   error.value = ''
+  mode.value = 'new'
+  existingBoxId.value = null
   boxName.value = props.defaultName
   if (!crm.pipelines.length) await crm.fetchPipelines()
   await refreshLinked()
@@ -97,6 +129,21 @@ async function submit() {
     const box = await crm.createBox(pipelineId.value, stageId.value, boxName.value.trim())
     await crm.linkEmail(box.id, props.accountId, props.messageId)
     emit('linked', box)
+    emit('update:visible', false)
+  } catch (e) {
+    error.value = extractError(e, 'Erro ao vincular e-mail')
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function submitExisting() {
+  if (!existingBoxId.value) return
+  submitting.value = true
+  error.value = ''
+  try {
+    await crm.linkEmail(existingBoxId.value, props.accountId, props.messageId)
+    emit('linked', existingBoxId.value)
     emit('update:visible', false)
   } catch (e) {
     error.value = extractError(e, 'Erro ao vincular e-mail')

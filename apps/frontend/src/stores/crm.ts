@@ -262,6 +262,14 @@ export const useCrmStore = defineStore('crm', () => {
     return data as CrmActivity
   }
 
+  // Lista plana de boxes de um pipeline (sem filtrar por etapa), pra telas
+  // que precisam escolher um box já existente (ex.: vincular e-mail) sem
+  // mexer no cache por etapa que a tela do pipeline usa.
+  async function listAllBoxes(pipelineId: string, limit = 100) {
+    const { data } = await api.get(`/crm/pipelines/${pipelineId}/boxes`, { params: { limit } })
+    return data.items as CrmBoxSummary[]
+  }
+
   // ── vínculo com e-mail (RF21-25) ────────────────────────────────────────
   async function linkEmail(boxId: string, accountId: string, messageId: string) {
     const { data } = await api.post(`/crm/boxes/${boxId}/emails`, { accountId, messageId })
@@ -348,6 +356,6 @@ export const useCrmStore = defineStore('crm', () => {
     stageList, fetchBoxes, createBox, fetchBox, updateBox, deleteBox, restoreBox, batchUpdateBoxes,
     fetchActivities, createActivity, fetchUsers, joinPipeline, leavePipeline,
     previewImport, commitImport, exportCsv,
-    linkEmail, unlinkEmail, boxesForMessage,
+    linkEmail, unlinkEmail, boxesForMessage, listAllBoxes,
   }
 })
