@@ -72,6 +72,23 @@
           <label>Anotações</label>
           <Textarea v-model="notesDraft" rows="6" autoResize fluid :disabled="readOnly" @blur="saveNotes" />
         </div>
+
+        <div class="field">
+          <label>Arquivos</label>
+          <ul class="file-list" v-if="crm.currentBox.files.length">
+            <li v-for="f in crm.currentBox.files" :key="f.id" class="file-row">
+              <i class="pi pi-file"></i>
+              <a href="#" class="file-name" @click.prevent="crm.downloadFile(f.id, f.filename)">{{ f.filename }}</a>
+              <span class="file-size">{{ formatSize(f.size) }}</span>
+              <Button v-if="!readOnly" icon="pi pi-trash" text rounded size="small" severity="danger"
+                v-tooltip="'Excluir arquivo'" @click="removeFile(f.id)" />
+            </li>
+          </ul>
+          <span v-else class="file-empty">Nenhum arquivo</span>
+          <Button v-if="!readOnly" label="Anexar arquivo" icon="pi pi-paperclip" text size="small"
+            :loading="uploadingFile" @click="fileInput?.click()" />
+          <input ref="fileInput" type="file" hidden @change="onFileSelected" />
+        </div>
       </aside>
     </div>
 
@@ -121,6 +138,8 @@ const readOnly = computed(() => crm.currentPipeline?.myRole === 'viewer')
 
 const notesDraft = ref('')
 const newComment = ref('')
+const fileInput = ref<HTMLInputElement | null>(null)
+const uploadingFile = ref(false)
 
 const stageOptions = computed(() => crm.currentPipeline?.stages ?? [])
 const assigneeIds = computed(() => crm.currentBox?.assignees.map(a => a.userId) ?? [])
@@ -197,6 +216,24 @@ function activityText(a: CrmActivity) {
 function formatTime(iso: string) {
   return new Date(iso).toLocaleString('pt-BR')
 }
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+async function onFileSelected(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (fileInput.value) fileInput.value.value = ''
+  if (!file) return
+  uploadingFile.value = true
+  await withErrorToast(() => crm.uploadFile(boxId.value, file), 'anexar o arquivo')
+  uploadingFile.value = false
+}
+
+async function removeFile(fileId: string) {
+  await withErrorToast(() => crm.deleteFile(boxId.value, fileId), 'excluir o arquivo')
+}
 
 function confirmDelete() {
   confirm.require({
@@ -241,4 +278,10 @@ onMounted(load)
 .props-col { display: flex; flex-direction: column; gap: .9rem; position: sticky; top: 1rem; }
 .field { display: flex; flex-direction: column; gap: .3rem; }
 .field label { font-size: .75rem; font-weight: 600; color: var(--p-text-muted-color); }
+
+.file-list { list-style: none; margin: 0 0 .4rem; padding: 0; display: flex; flex-direction: column; gap: .2rem; }
+.file-row { display: flex; align-items: center; gap: .4rem; font-size: .82rem; }
+.file-name { color: var(--p-primary-color); text-decoration: none; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-size { color: var(--p-text-muted-color); font-size: .72rem; flex-shrink: 0; }
+.file-empty { color: var(--p-text-muted-color); font-size: .8rem; }
 </style>

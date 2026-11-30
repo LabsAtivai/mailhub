@@ -306,6 +306,19 @@ export const crmRepository = {
     })
   },
 
+  // ── arquivos (RF20) ─────────────────────────────────────────────────────
+  async createFile(data: { boxId: string; filename: string; mimeType: string; size: number; storageKey: string; uploadedById: string }) {
+    return prisma.crmFile.create({ data, include: { uploadedBy: { select: { id: true, name: true, email: true } } } })
+  },
+
+  async findFile(id: string) {
+    return prisma.crmFile.findUnique({ where: { id }, include: { box: { select: { id: true, pipelineId: true } } } })
+  },
+
+  async removeFile(id: string) {
+    return prisma.crmFile.delete({ where: { id } })
+  },
+
   // ── vínculo com e-mail (RF21-25) ────────────────────────────────────────
   async findMessageForLink(messageId: string) {
     return prisma.message.findUnique({
@@ -352,5 +365,6 @@ const boxInclude = {
   followers: { include: { user: { select: { id: true, name: true, email: true } } } },
   linksFrom: { select: { linkedBoxId: true } },
   emailLinks: { orderBy: { date: 'desc' } },
+  files: { orderBy: { createdAt: 'desc' }, include: { uploadedBy: { select: { id: true, name: true, email: true } } } },
   _count: { select: { activities: true, files: true, emailLinks: true } },
 } satisfies Prisma.CrmBoxInclude

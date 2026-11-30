@@ -4,8 +4,11 @@ import { ConflictError } from '../labels/useCases'
 import { publish } from './realtime'
 import { Prisma } from '@prisma/client'
 import { parseCsvBuffer, mapFields, buildCsv, ParsedRow } from './importExport'
+import { minio, ensureBucket, LARGE_ATTACHMENTS_BUCKET } from '../../lib/minio'
+import crypto from 'crypto'
 
 const MAX_IMPORT_ROWS = 20_000
+export const MAX_CRM_FILE_BYTES = 20 * 1024 * 1024
 
 type Access = { pipeline: { id: string; ownerId: string; visibility: string }; role: CrmRole }
 
@@ -244,6 +247,48 @@ export const crmUseCases = {
 
   async listUsers() {
     return repo.listUsersBasic()
+  },
+
+  // ── arquivos (RF20) ───────────────────────────────────────────────────────
+  async uploadFile(boxId: string, userId: string, file: { originalname: string; mimetype: string; size: number; buffer: Buffer }) {
+    const box = await repo.findBoxWithPipeline(boxId)
+    if (!box) throw new NotFoundError('Caixa não encontrada')
+    await requireAccess(box.pipelineId, userId, 'editor')
+    if (file.size > MAX_CRM_FILE_BYTES) {
+      throw new ConflictError(`Arquivo excede o limite de ${MAX_CRM_FILE_BYTES / 1024 / 1024}MB`)
+    }
+
+    await ensureBucket()
+    // Reaproveita o bucket dos anexos grandes de e-mail, com prefixo próprio
+    // — evita provisionar um bucket novo só pra isso.
+    const storageKey = `crm/${boxId}/${crypto.randomUUID()}-${file.originalname}`
+    await minio.putObject(LARGE_ATTACHMENTS_BUCKET, storageKey, file.buffer, file.size, {
+      'Content-Type': file.mimetype || 'application/octet-stream',
+    })
+
+    const created = await repo.createFile({
+      boxId, filename: file.originalname, mimeType: file.mimetype || 'application/octet-stream',
+      size: file.size, storageKey, uploadedById: userId,
+    })
+    publish('crm:box', { pipelineId: box.pipelineId, type: 'file_added', boxId })
+    return created
+  },
+
+  async downloadFile(fileId: string, userId: string) {
+    const file = await repo.findFile(fileId)
+    if (!file) throw new NotFoundError('Arquivo não encontrado')
+    await requireAccess(file.box.pipelineId, userId)
+    const stream = await minio.getObject(LARGE_ATTACHMENTS_BUCKET, file.storageKey)
+    return { stream, filename: file.filename, mimeType: file.mimeType, size: file.size }
+  },
+
+  async deleteFile(fileId: string, userId: string) {
+    const file = await repo.findFile(fileId)
+    if (!file) throw new NotFoundError('Arquivo não encontrado')
+    await requireAccess(file.box.pipelineId, userId, 'editor')
+    await minio.removeObject(LARGE_ATTACHMENTS_BUCKET, file.storageKey).catch(() => {})
+    await repo.removeFile(fileId)
+    publish('crm:box', { pipelineId: file.box.pipelineId, type: 'file_removed', boxId: file.box.id })
   },
 
   // ── vínculo com e-mail (RF21-25) ──────────────────────────────────────────

@@ -26,6 +26,11 @@ export interface CrmPipelineDetail {
   members: { userId: string; role: string; user: CrmUser }[]
 }
 
+export interface CrmFile {
+  id: string; boxId: string; filename: string; mimeType: string; size: number
+  createdAt: string; uploadedBy: CrmUser
+}
+
 export interface CrmBoxSummary {
   id: string; pipelineId: string; stageId: string | null; name: string
   notes: string; fields: Record<string, unknown>; position: number; version: number
@@ -34,6 +39,7 @@ export interface CrmBoxSummary {
   assignees: { userId: string; user: CrmUser }[]
   followers: { userId: string; level: string; user: CrmUser }[]
   linksFrom: { linkedBoxId: string }[]
+  files: CrmFile[]
   _count: { activities: number; files: number; emailLinks: number }
 }
 
@@ -270,6 +276,39 @@ export const useCrmStore = defineStore('crm', () => {
     return data.items as CrmBoxSummary[]
   }
 
+  // ── arquivos (RF20) ─────────────────────────────────────────────────────
+  async function uploadFile(boxId: string, file: File) {
+    const form = new FormData()
+    form.append('file', file)
+    const { data } = await api.post(`/crm/boxes/${boxId}/files`, form)
+    if (currentBox.value?.id === boxId) {
+      currentBox.value.files = [data, ...currentBox.value.files]
+      currentBox.value._count.files += 1
+    }
+    return data as CrmFile
+  }
+
+  async function deleteFile(boxId: string, fileId: string) {
+    await api.delete(`/crm/files/${fileId}`)
+    if (currentBox.value?.id === boxId) {
+      currentBox.value.files = currentBox.value.files.filter(f => f.id !== fileId)
+      currentBox.value._count.files = Math.max(0, currentBox.value._count.files - 1)
+    }
+  }
+
+  // Rota exige auth (Bearer); um <a href> comum não manda esse header, então
+  // baixa via axios (que o interceptor já autentica) e dispara o download
+  // pelo navegador manualmente — mesmo padrão do exportCsv().
+  async function downloadFile(fileId: string, filename: string) {
+    const { data } = await api.get(`/crm/files/${fileId}`, { responseType: 'blob' })
+    const url = URL.createObjectURL(data as Blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
   // ── vínculo com e-mail (RF21-25) ────────────────────────────────────────
   async function linkEmail(boxId: string, accountId: string, messageId: string) {
     const { data } = await api.post(`/crm/boxes/${boxId}/emails`, { accountId, messageId })
@@ -357,5 +396,6 @@ export const useCrmStore = defineStore('crm', () => {
     fetchActivities, createActivity, fetchUsers, joinPipeline, leavePipeline,
     previewImport, commitImport, exportCsv,
     linkEmail, unlinkEmail, boxesForMessage, listAllBoxes,
+    uploadFile, deleteFile, downloadFile,
   }
 })

@@ -140,6 +140,29 @@ router.post('/boxes/:id/activities', async (req: AuthRequest, res: Response) => 
   try { res.status(201).json(await uc.createActivity(req.params.id, req.userId!, data)) } catch (err) { handle(res, err) }
 })
 
+// ── arquivos (RF20) ────────────────────────────────────────────────────────
+router.post('/boxes/:id/files', upload.single('file'), async (req: AuthRequest, res: Response) => {
+  if (!req.file) { res.status(400).json({ error: 'Envie o arquivo no campo "file"' }); return }
+  try { res.status(201).json(await uc.uploadFile(req.params.id, req.userId!, req.file)) }
+  catch (err) { handle(res, err) }
+})
+
+router.get('/files/:fileId', async (req: AuthRequest, res: Response) => {
+  try {
+    const { stream, filename, mimeType, size } = await uc.downloadFile(req.params.fileId, req.userId!)
+    res.setHeader('content-type', mimeType)
+    res.setHeader('content-length', String(size))
+    res.setHeader('content-disposition', `attachment; filename="${encodeURIComponent(filename)}"`)
+    stream.on('error', () => { if (!res.headersSent) res.status(500).json({ error: 'Erro ao ler arquivo' }) })
+    stream.pipe(res)
+  } catch (err) { handle(res, err) }
+})
+
+router.delete('/files/:fileId', async (req: AuthRequest, res: Response) => {
+  try { await uc.deleteFile(req.params.fileId, req.userId!); res.json({ ok: true }) }
+  catch (err) { handle(res, err) }
+})
+
 // ── vínculo com e-mail (RF21-25) ───────────────────────────────────────────
 router.post('/boxes/:id/emails', async (req: AuthRequest, res: Response) => {
   const { accountId, messageId } = req.body ?? {}

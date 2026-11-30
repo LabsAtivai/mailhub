@@ -19,6 +19,15 @@ const repo = vi.hoisted(() => ({
   setLinkedBoxes: vi.fn(),
   batchUpdateBoxes: vi.fn(),
   setAssigneesBatch: vi.fn(),
+  createFile: vi.fn(),
+  findFile: vi.fn(),
+  removeFile: vi.fn(),
+}))
+
+vi.mock('../../../lib/minio', () => ({
+  minio: { putObject: vi.fn(), getObject: vi.fn(), removeObject: vi.fn().mockResolvedValue(undefined) },
+  ensureBucket: vi.fn().mockResolvedValue(undefined),
+  LARGE_ATTACHMENTS_BUCKET: 'test-bucket',
 }))
 
 vi.mock('../realtime', () => ({ publish }))
@@ -123,6 +132,42 @@ describe('AT05 — edição concorrente', () => {
     const result = await uc.updateBox(BOX, OWNER, { version: 1, notes: 'texto novo' })
     expect(result).toEqual({ id: BOX, version: 2 })
     expect(publish).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('RF20 — arquivos', () => {
+  it('viewer não pode subir arquivo (precisa de editor)', async () => {
+    repo.findBoxWithPipeline.mockResolvedValue({ id: BOX, pipelineId: PIPE })
+    repo.findPipelineRaw.mockResolvedValue(pipeline({ visibility: 'team' }))
+    repo.findMembership.mockResolvedValue(null) // team => viewer implícito
+    await expect(uc.uploadFile(BOX, OTHER_USER, { originalname: 'a.pdf', mimetype: 'application/pdf', size: 10, buffer: Buffer.from('x') }))
+      .rejects.toBeInstanceOf(ForbiddenError)
+    expect(repo.createFile).not.toHaveBeenCalled()
+  })
+
+  it('recusa arquivo acima do limite', async () => {
+    repo.findBoxWithPipeline.mockResolvedValue({ id: BOX, pipelineId: PIPE })
+    repo.findPipelineRaw.mockResolvedValue(pipeline())
+    repo.findMembership.mockResolvedValue({ role: 'editor' })
+    const big = Buffer.alloc(1)
+    await expect(uc.uploadFile(BOX, OWNER, { originalname: 'a.pdf', mimetype: 'application/pdf', size: 21 * 1024 * 1024, buffer: big }))
+      .rejects.toBeInstanceOf(ConflictError)
+    expect(repo.createFile).not.toHaveBeenCalled()
+  })
+
+  it('download exige acesso ao pipeline do box dono do arquivo', async () => {
+    repo.findFile.mockResolvedValue({ id: U(10), storageKey: 'k', filename: 'a.pdf', mimeType: 'application/pdf', size: 1, box: { id: BOX, pipelineId: PIPE } })
+    repo.findPipelineRaw.mockResolvedValue(pipeline({ visibility: 'private' }))
+    repo.findMembership.mockResolvedValue(null)
+    await expect(uc.downloadFile(U(10), OTHER_USER)).rejects.toBeInstanceOf(ForbiddenError)
+  })
+
+  it('excluir arquivo chama removeFile só com acesso de editor', async () => {
+    repo.findFile.mockResolvedValue({ id: U(10), storageKey: 'k', filename: 'a.pdf', mimeType: 'application/pdf', size: 1, box: { id: BOX, pipelineId: PIPE } })
+    repo.findPipelineRaw.mockResolvedValue(pipeline())
+    repo.findMembership.mockResolvedValue({ role: 'editor' })
+    await uc.deleteFile(U(10), OWNER)
+    expect(repo.removeFile).toHaveBeenCalledWith(U(10))
   })
 })
 
