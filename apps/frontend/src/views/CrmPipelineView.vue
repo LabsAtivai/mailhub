@@ -11,6 +11,15 @@
       <input ref="fileInput" type="file" accept=".csv" hidden @change="onFileSelected" />
     </header>
 
+    <!-- filtro e ordenação (RF11) — aplicado a todas as etapas visíveis -->
+    <div class="filter-bar">
+      <InputText v-model="searchQ" placeholder="Buscar por nome ou anotações..." @keydown.enter="applyFilter" style="flex:1;min-width:200px" />
+      <Select v-model="sortBy" :options="sortOptions" optionLabel="label" optionValue="value" @update:modelValue="applyFilter" />
+      <Button :icon="sortDir === 'asc' ? 'pi pi-sort-amount-up' : 'pi pi-sort-amount-down'" text
+        v-tooltip="sortDir === 'asc' ? 'Crescente' : 'Decrescente'" @click="toggleSortDir" />
+      <Button label="Buscar" size="small" @click="applyFilter" />
+    </div>
+
     <!-- barra de ação em lote: só aparece com alguma caixa selecionada -->
     <div class="batch-bar" v-if="selectedIds.size > 0">
       <span>{{ selectedIds.size }} selecionada{{ selectedIds.size === 1 ? '' : 's' }}</span>
@@ -77,7 +86,7 @@
 
         <div class="load-more-row" v-if="crm.stageList(s.id).nextCursor">
           <Button label="Carregar mais" text size="small" :loading="crm.stageList(s.id).loading"
-            @click="crm.fetchBoxes(pipelineId, s.id)" />
+            @click="crm.fetchBoxes(pipelineId, s.id, currentFetchOpts())" />
         </div>
       </div>
     </div>
@@ -158,6 +167,31 @@ const batchStageId = ref<string | null>(null)
 const batchAssigneeIds = ref<string[]>([])
 const batchLoading = ref(false)
 
+const searchQ = ref('')
+const sortBy = ref<'position' | 'name' | 'updatedAt' | 'createdAt'>('position')
+const sortDir = ref<'asc' | 'desc'>('asc')
+const sortOptions = [
+  { label: 'Ordem do pipeline', value: 'position' },
+  { label: 'Nome', value: 'name' },
+  { label: 'Atualizado em', value: 'updatedAt' },
+  { label: 'Criado em', value: 'createdAt' },
+]
+
+function currentFetchOpts() {
+  return { q: searchQ.value.trim() || undefined, sortBy: sortBy.value, sortDir: sortDir.value }
+}
+
+function toggleSortDir() {
+  sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  applyFilter()
+}
+
+async function applyFilter() {
+  for (const s of crm.currentPipeline?.stages ?? []) {
+    await crm.fetchBoxes(pipelineId.value, s.id, { reset: true, ...currentFetchOpts() })
+  }
+}
+
 // Sem etapa focada: mostra as primeiras com boxes ativos (ou todas, se poucas),
 // pra não tentar paginar 10+ grupos de uma vez. Clicar numa etapa na faixa foca só ela.
 const visibleStages = computed<CrmStage[]>(() => {
@@ -172,11 +206,14 @@ function focusStage(id: string) {
 
 async function loadAll() {
   clearSelection()
+  searchQ.value = ''
+  sortBy.value = 'position'
+  sortDir.value = 'asc'
   await crm.fetchPipelineDetail(pipelineId.value)
   crm.joinPipeline(pipelineId.value)
   await crm.fetchUsers()
   for (const s of crm.currentPipeline?.stages ?? []) {
-    await crm.fetchBoxes(pipelineId.value, s.id, { reset: true })
+    await crm.fetchBoxes(pipelineId.value, s.id, { reset: true, ...currentFetchOpts() })
   }
 }
 
@@ -207,7 +244,7 @@ function clearSelection() {
 // fetchPipelineDetail faz) — precisa recarregar depois, senão a lista some.
 async function refreshLoadedStages() {
   for (const s of crm.currentPipeline?.stages ?? []) {
-    await crm.fetchBoxes(pipelineId.value, s.id, { reset: true })
+    await crm.fetchBoxes(pipelineId.value, s.id, { reset: true, ...currentFetchOpts() })
   }
 }
 
@@ -256,7 +293,7 @@ async function submitNewStage() {
   stageError.value = ''
   try {
     const stage = await crm.createStage(pipelineId.value, { name: newStageName.value.trim() })
-    await crm.fetchBoxes(pipelineId.value, stage.id, { reset: true })
+    await crm.fetchBoxes(pipelineId.value, stage.id, { reset: true, ...currentFetchOpts() })
     newStageName.value = ''
     showNewStage.value = false
   } catch (e) {
@@ -312,7 +349,7 @@ async function confirmImport() {
   importing.value = true
   try {
     await crm.commitImport(pipelineId.value, selectedFile.value)
-    for (const s of crm.currentPipeline?.stages ?? []) await crm.fetchBoxes(pipelineId.value, s.id, { reset: true })
+    for (const s of crm.currentPipeline?.stages ?? []) await crm.fetchBoxes(pipelineId.value, s.id, { reset: true, ...currentFetchOpts() })
     cancelImport()
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Não foi possível importar', detail: extractError(e, 'Tente de novo'), life: 6000 })
@@ -373,6 +410,9 @@ onUnmounted(() => crm.leavePipeline())
 .field label { font-size: .8rem; font-weight: 500; }
 .import-rejected { font-size: .8rem; color: var(--p-text-muted-color); }
 
+.filter-bar {
+  display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .75rem;
+}
 .batch-bar {
   display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
   padding: .5rem .75rem; margin-bottom: .75rem; border-radius: 8px;

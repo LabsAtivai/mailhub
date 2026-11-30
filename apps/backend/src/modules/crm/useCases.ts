@@ -2,6 +2,7 @@ import { crmRepository as repo, CrmRole } from './repository'
 import { NotFoundError, ForbiddenError } from '../messages/useCases'
 import { ConflictError } from '../labels/useCases'
 import { publish } from './realtime'
+import { BoxSortField } from './dto'
 import { Prisma } from '@prisma/client'
 import { parseCsvBuffer, mapFields, buildCsv, ParsedRow } from './importExport'
 import { minio, ensureBucket, LARGE_ATTACHMENTS_BUCKET } from '../../lib/minio'
@@ -119,14 +120,21 @@ export const crmUseCases = {
   },
 
   // ── boxes ─────────────────────────────────────────────────────────────
-  async listBoxes(pipelineId: string, userId: string, opts: { stageId?: string; cursor?: string; limit: number; includeDeleted: boolean }) {
+  async listBoxes(pipelineId: string, userId: string, opts: {
+    stageId?: string; cursor?: string; limit: number; includeDeleted: boolean
+    q?: string; sortBy: BoxSortField; sortDir: 'asc' | 'desc'
+  }) {
     await requireAccess(pipelineId, userId)
-    const cursor = opts.cursor ? parseBoxCursor(opts.cursor) : undefined
-    const rows = await repo.listBoxes(pipelineId, { stageId: opts.stageId, cursor, limit: opts.limit, includeDeleted: opts.includeDeleted })
+    const cursor = opts.cursor ? decodeBoxCursor(opts.cursor) : undefined
+    const rows = await repo.listBoxes(pipelineId, {
+      stageId: opts.stageId, cursor, limit: opts.limit, includeDeleted: opts.includeDeleted,
+      q: opts.q, sortBy: opts.sortBy, sortDir: opts.sortDir,
+    })
     const hasMore = rows.length > opts.limit
     const items = hasMore ? rows.slice(0, opts.limit) : rows
     const last = items[items.length - 1]
-    return { items, nextCursor: hasMore && last ? `${last.position}_${last.id}` : null }
+    const nextCursor = hasMore && last ? encodeBoxCursor(sortValueOf(last, opts.sortBy), last.id) : null
+    return { items, nextCursor }
   },
 
   async createBox(pipelineId: string, userId: string, data: { name: string; stageId?: string }) {
@@ -429,11 +437,24 @@ async function repoCreateStageChangeActivity(boxId: string, authorId: string, fr
   await repo.createActivity(boxId, authorId, { type: 'stage_change', content: { from, to } as Prisma.InputJsonValue })
 }
 
-function parseBoxCursor(cursor: string): { position: number; id: string } {
-  const sep = cursor.indexOf('_')
-  if (sep === -1) throw new Error('Invalid cursor format')
-  const position = Number(cursor.slice(0, sep))
-  const id = cursor.slice(sep + 1)
-  if (Number.isNaN(position) || !id) throw new Error('Invalid cursor format')
-  return { position, id }
+// Cursor opaco (base64 de [valor-de-ordenação, id]) — genérico o bastante pra
+// qualquer um dos BOX_SORT_FIELDS (número, string ou data), sem depender de um
+// separador que poderia aparecer dentro de um nome de box (RF11).
+function encodeBoxCursor(value: string | number, id: string): string {
+  return Buffer.from(JSON.stringify([value, id])).toString('base64url')
+}
+
+function decodeBoxCursor(cursor: string): { value: string | number; id: string } {
+  try {
+    const [value, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
+    if ((typeof value !== 'string' && typeof value !== 'number') || typeof id !== 'string') throw new Error()
+    return { value, id }
+  } catch {
+    throw new Error('Invalid cursor format')
+  }
+}
+
+function sortValueOf(box: { position: number; name: string; updatedAt: Date; createdAt: Date }, field: BoxSortField): string | number {
+  const v = box[field]
+  return v instanceof Date ? v.toISOString() : v
 }

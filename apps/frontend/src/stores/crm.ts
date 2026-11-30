@@ -152,7 +152,9 @@ export const useCrmStore = defineStore('crm', () => {
     return boxesByStage[key]
   }
 
-  async function fetchBoxes(pipelineId: string, stageId: string | null, opts: { reset?: boolean } = {}) {
+  async function fetchBoxes(pipelineId: string, stageId: string | null, opts: {
+    reset?: boolean; q?: string; sortBy?: 'position' | 'name' | 'updatedAt' | 'createdAt'; sortDir?: 'asc' | 'desc'
+  } = {}) {
     const list = stageList(stageId)
     if (list.loading) return
     if (opts.reset) { list.items = []; list.nextCursor = null }
@@ -161,6 +163,9 @@ export const useCrmStore = defineStore('crm', () => {
       const params: Record<string, string | number> = { limit: 50 }
       if (stageId) params.stageId = stageId
       if (list.nextCursor) params.cursor = list.nextCursor
+      if (opts.q) params.q = opts.q
+      if (opts.sortBy) params.sortBy = opts.sortBy
+      if (opts.sortDir) params.sortDir = opts.sortDir
       const { data } = await api.get(`/crm/pipelines/${pipelineId}/boxes`, { params })
       list.items = opts.reset ? data.items : [...list.items, ...data.items]
       list.nextCursor = data.nextCursor

@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma'
 import { Prisma } from '@prisma/client'
+import { BoxSortField } from './dto'
 
 // ── acesso ──────────────────────────────────────────────────────────────────
 // Papel do usuário num pipeline: owner (dono), membro explícito (editor/viewer),
@@ -174,18 +175,31 @@ export const crmRepository = {
     return prisma.crmBox.findUnique({ where: { id }, include: { pipeline: true } })
   },
 
-  async listBoxes(pipelineId: string, opts: { stageId?: string; cursor?: { position: number; id: string }; limit: number; includeDeleted: boolean }) {
-    const where: Prisma.CrmBoxWhereInput = { pipelineId, ...(opts.includeDeleted ? {} : { deletedAt: null }) }
-    if (opts.stageId) where.stageId = opts.stageId
+  async listBoxes(pipelineId: string, opts: {
+    stageId?: string; cursor?: { value: string | number; id: string }; limit: number
+    includeDeleted: boolean; q?: string; sortBy: BoxSortField; sortDir: 'asc' | 'desc'
+  }) {
+    const and: Prisma.CrmBoxWhereInput[] = [{ pipelineId }]
+    if (!opts.includeDeleted) and.push({ deletedAt: null })
+    if (opts.stageId) and.push({ stageId: opts.stageId })
+    if (opts.q) {
+      and.push({ OR: [
+        { name: { contains: opts.q, mode: 'insensitive' } },
+        { notes: { contains: opts.q, mode: 'insensitive' } },
+      ] })
+    }
     if (opts.cursor) {
-      where.OR = [
-        { position: { gt: opts.cursor.position } },
-        { position: opts.cursor.position, id: { gt: opts.cursor.id } },
-      ]
+      const dirOp = opts.sortDir === 'asc' ? 'gt' : 'lt'
+      and.push({
+        OR: [
+          { [opts.sortBy]: { [dirOp]: opts.cursor.value } },
+          { [opts.sortBy]: opts.cursor.value, id: { gt: opts.cursor.id } },
+        ],
+      } as Prisma.CrmBoxWhereInput)
     }
     return prisma.crmBox.findMany({
-      where,
-      orderBy: [{ position: 'asc' }, { id: 'asc' }],
+      where: { AND: and },
+      orderBy: [{ [opts.sortBy]: opts.sortDir } as Prisma.CrmBoxOrderByWithRelationInput, { id: 'asc' }],
       take: opts.limit + 1,
       include: boxInclude,
     })

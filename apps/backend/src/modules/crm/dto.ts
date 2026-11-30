@@ -84,9 +84,17 @@ export const CreateActivitySchema = z.object({
   dueAt: z.string().datetime().optional(),
 })
 
+// Ordenação por valor de coluna (fields, JSON) fica pra depois — por ora só
+// pelos campos nativos do box (RF11 parcial).
+export const BOX_SORT_FIELDS = ['position', 'name', 'updatedAt', 'createdAt'] as const
+export type BoxSortField = typeof BOX_SORT_FIELDS[number]
+
 export const ListBoxesQuerySchema = z.object({
   stageId: z.string().uuid().optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   includeDeleted: z.coerce.boolean().default(false),
+  q: z.string().max(200).optional(),
+  sortBy: z.enum(BOX_SORT_FIELDS).default('position'),
+  sortDir: z.enum(['asc', 'desc']).default('asc'),
 })

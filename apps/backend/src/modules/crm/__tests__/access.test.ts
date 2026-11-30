@@ -22,6 +22,7 @@ const repo = vi.hoisted(() => ({
   createFile: vi.fn(),
   findFile: vi.fn(),
   removeFile: vi.fn(),
+  listBoxes: vi.fn(),
 }))
 
 vi.mock('../../../lib/minio', () => ({
@@ -168,6 +169,29 @@ describe('RF20 — arquivos', () => {
     repo.findMembership.mockResolvedValue({ role: 'editor' })
     await uc.deleteFile(U(10), OWNER)
     expect(repo.removeFile).toHaveBeenCalledWith(U(10))
+  })
+})
+
+describe('RF11 — filtro e ordenação da lista de boxes', () => {
+  beforeEach(() => {
+    repo.findPipelineRaw.mockResolvedValue(pipeline({ visibility: 'team' }))
+    repo.findMembership.mockResolvedValue(null) // team => viewer basta pra listar
+  })
+
+  it('repassa q, sortBy e sortDir pro repositório', async () => {
+    repo.listBoxes.mockResolvedValue([])
+    await uc.listBoxes(PIPE, OTHER_USER, { limit: 10, includeDeleted: false, q: 'acme', sortBy: 'name', sortDir: 'desc' })
+    expect(repo.listBoxes).toHaveBeenCalledWith(PIPE, expect.objectContaining({ q: 'acme', sortBy: 'name', sortDir: 'desc' }))
+  })
+
+  it('nextCursor codifica o valor do campo de ordenação, não só a posição', async () => {
+    const rows = Array.from({ length: 3 }, (_, i) => ({ id: U(20 + i), position: i, name: `b${i}`, updatedAt: new Date(), createdAt: new Date() }))
+    repo.listBoxes.mockResolvedValue(rows) // 3 > limit(2) => tem próxima página
+    const result = await uc.listBoxes(PIPE, OTHER_USER, { limit: 2, includeDeleted: false, sortBy: 'name', sortDir: 'asc' })
+    expect(result.items).toHaveLength(2)
+    expect(result.nextCursor).toBeTruthy()
+    const decoded = JSON.parse(Buffer.from(result.nextCursor as string, 'base64url').toString('utf8'))
+    expect(decoded).toEqual(['b1', U(21)]) // valor do campo "name" do último item da página, não a posição
   })
 })
 
