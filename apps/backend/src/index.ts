@@ -26,6 +26,10 @@ import { onNewMessage as autoReplyOnNew, onBodyReady as autoReplyOnBody } from '
 import { syncPendingSuppressions } from './modules/autoReply/snov'
 import negativacaoRoutes from './modules/negativacao/routes'
 import largeAttachmentRoutes from './modules/largeAttachments/routes'
+import crmRoutes from './modules/crm/routes'
+import { realtimeBus } from './lib/realtimeBus'
+import { crmRepository } from './modules/crm/repository'
+import { crmUseCases } from './modules/crm/useCases'
 
 const app = express()
 app.set('trust proxy', 1)
@@ -82,6 +86,7 @@ app.use('/', messageRoutes)
 app.use('/labels', labelRoutes)
 app.use('/negativacao', negativacaoRoutes)
 app.use('/', autoReplyRoutes)
+app.use('/crm', crmRoutes)
 app.use('/admin', adminRoutes)
 
 if (sentryEnabled) Sentry.setupExpressErrorHandler(app)
@@ -124,6 +129,27 @@ io.on('connection', (socket) => {
   socket.on('leave:account', (accountId: string) => {
     socket.leave(`account:${accountId}`)
   })
+
+  socket.on('join:pipeline', async (pipelineId: string) => {
+    if (!pipelineId || typeof pipelineId !== 'string') return
+    const pipeline = await crmRepository.findPipelineRaw(pipelineId)
+    if (!pipeline) return
+    const membership = await crmRepository.findMembership(pipelineId, socket.data.userId)
+    if (!crmRepository.resolveRole(pipeline, socket.data.userId, membership)) return
+    socket.join(`pipeline:${pipelineId}`)
+  })
+
+  socket.on('leave:pipeline', (pipelineId: string) => {
+    socket.leave(`pipeline:${pipelineId}`)
+  })
+})
+
+// ── CRM → Socket.IO (dentro do mesmo processo, sem passar por Redis) ───────
+realtimeBus.on('crm:box', (payload: { pipelineId: string }) => {
+  io.to(`pipeline:${payload.pipelineId}`).emit('crm:box', payload)
+})
+realtimeBus.on('crm:pipeline', (payload: { pipelineId: string }) => {
+  io.to(`pipeline:${payload.pipelineId}`).emit('crm:pipeline', payload)
 })
 
 // ── Redis → Socket.IO relay ─────────────────────────────────────────────────
@@ -152,6 +178,13 @@ redisSub.on('message', (channel: string, message: string) => {
       autoReplyOnNew(payload).catch(err =>
         logger.error({ err, accountId: payload.accountId, messageId: payload.messageId }, 'auto-reply new error')
       )
+      // CRM — RF22: resposta de conversa já vinculada a um box entra nele.
+      // RF23: nunca cria box sozinho, só anexa quando já existe vínculo.
+      if (payload.inReplyTo) {
+        crmUseCases.autoAttachReply(payload.accountId, payload.messageId, payload.inReplyTo).catch(err =>
+          logger.error({ err, accountId: payload.accountId, messageId: payload.messageId }, 'crm auto-attach reply error')
+        )
+      }
     }
 
     if (channel === 'mail:bodyReady' && payload.messageId) {

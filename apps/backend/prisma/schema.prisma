@@ -8,16 +8,23 @@ datasource db {
 }
 
 model User {
-  id           String        @id @default(uuid())
-  name         String
-  email        String        @unique
-  passwordHash String
-  role         String        @default("user")
-  createdAt    DateTime      @default(now())
-  accounts     MailAccount[]
-  refreshTokens RefreshToken[]
-  labels       Label[]
-  largeAttachments LargeAttachment[]
+  id                String            @id @default(uuid())
+  name              String
+  email             String            @unique
+  passwordHash      String
+  role              String            @default("user")
+  createdAt         DateTime          @default(now())
+  accounts          MailAccount[]
+  refreshTokens     RefreshToken[]
+  labels            Label[]
+  largeAttachments  LargeAttachment[]
+  crmPipelinesOwned CrmPipeline[]     @relation("CrmPipelineOwner")
+  crmMemberships    CrmMember[]
+  crmBoxesCreated   CrmBox[]          @relation("CrmBoxCreatedBy")
+  crmBoxAssignments CrmBoxAssignee[]  @relation("CrmBoxAssignee")
+  crmFollowing      CrmFollower[]     @relation("CrmFollower")
+  crmActivities     CrmActivity[]     @relation("CrmActivityAuthor")
+  crmFilesUploaded  CrmFile[]         @relation("CrmFileUploadedBy")
 }
 
 model RefreshToken {
@@ -30,19 +37,19 @@ model RefreshToken {
 }
 
 model MailAccount {
-  id                String    @id @default(uuid())
+  id                String           @id @default(uuid())
   userId            String
   displayName       String
   emailAddress      String
   incomingHost      String
-  incomingPort      Int       @default(993)
+  incomingPort      Int              @default(993)
   outgoingHost      String
-  outgoingPort      Int       @default(465)
+  outgoingPort      Int              @default(465)
   username          String
   encryptedPassword String
-  tlsMode           String    @default("TLS")
-  syncEnabled       Boolean   @default(true)
-  syncState         String    @default("PENDING")
+  tlsMode           String           @default("TLS")
+  syncEnabled       Boolean          @default(true)
+  syncState         String           @default("PENDING")
   lastSyncAt        DateTime?
   lastActiveAt      DateTime?
   lastError         String?
@@ -52,16 +59,17 @@ model MailAccount {
   // verdade depois de N falhas consecutivas (ver AUTH_FAILURE_THRESHOLD no
   // worker), não na primeira, pra não travar conta com senha correta por
   // causa de um blip de conexão. Zera em qualquer sync bem-sucedido.
-  authFailureCount  Int       @default(0)
-  forwardEnabled    Boolean   @default(false)
+  authFailureCount  Int              @default(0)
+  forwardEnabled    Boolean          @default(false)
   forwardTo         String?
-  createdAt         DateTime  @default(now())
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime         @default(now())
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   folders           Folder[]
   clientProfiles    ClientProfile[]
   autoReplyConfig   AutoReplyConfig?
   autoReplyLogs     AutoReplyLog[]
   clientAssets      ClientAsset[]
+  crmEmailLinks     CrmEmailLink[]
 }
 
 model Folder {
@@ -77,11 +85,12 @@ model Folder {
   totalMessages Int         @default(0)
   account       MailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
   messages      Message[]
+
   @@unique([accountId, path])
 }
 
 model Message {
-  id             String         @id @default(uuid())
+  id             String            @id @default(uuid())
   accountId      String
   folderId       String
   uid            BigInt
@@ -91,25 +100,25 @@ model Message {
   preview        String?
   fromName       String?
   fromEmail      String?
-  toJson         String         @default("[]")
+  toJson         String            @default("[]")
   ccJson         String?
   date           DateTime
-  hasAttachments Boolean        @default(false)
-  isRead         Boolean        @default(false)
-  isFlagged      Boolean        @default(false)
-  isAnswered     Boolean        @default(false)
+  hasAttachments Boolean           @default(false)
+  isRead         Boolean           @default(false)
+  isFlagged      Boolean           @default(false)
+  isAnswered     Boolean           @default(false)
   htmlBody       String?
   textBody       String?
   bodyFetchedAt  DateTime?
   size           Int?
-  createdAt      DateTime       @default(now())
+  createdAt      DateTime          @default(now())
   trashedAt      DateTime?
   // Triagem automática diária (relatório de interessado/apresentacao/
   // encaminhamento/negado/outro sobre respostas de cadência) — null até o
   // worker classificar via IA.
   leadStatus     String?
   classifiedAt   DateTime?
-  folder         Folder         @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  folder         Folder            @relation(fields: [folderId], references: [id], onDelete: Cascade)
   attachments    Attachment[]
   labels         MessageLabel[]
   embedding      MessageEmbedding?
@@ -124,14 +133,14 @@ model Message {
 }
 
 model Attachment {
-  id         String   @id @default(uuid())
-  messageId  String
-  filename   String
-  mimeType   String
-  size       Int
-  contentId  String?
-  isInline   Boolean  @default(false)
-  message    Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid())
+  messageId String
+  filename  String
+  mimeType  String
+  size      Int
+  contentId String?
+  isInline  Boolean @default(false)
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }
 
 // Anexo grande demais pra ir embutido (base64) num e-mail de saída — fica
@@ -139,17 +148,17 @@ model Attachment {
 // [[project_large_attachment_links]] — teto de anexo direto é 20MB porque
 // o SendGrid rejeita mensagem total (headers+anexo em base64) acima de 30MB.
 model LargeAttachment {
-  id               String    @id @default(uuid())
+  id               String   @id @default(uuid())
   userId           String
-  token            String    @unique
+  token            String   @unique
   originalFilename String
   mimeType         String
   size             Int
   storageKey       String
-  downloadCount    Int       @default(0)
-  createdAt        DateTime  @default(now())
+  downloadCount    Int      @default(0)
+  createdAt        DateTime @default(now())
   expiresAt        DateTime
-  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
 }
@@ -162,6 +171,7 @@ model Label {
   createdAt DateTime       @default(now())
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages  MessageLabel[]
+
   @@unique([userId, name])
 }
 
@@ -171,6 +181,7 @@ model MessageLabel {
   assignedAt DateTime @default(now())
   message    Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
   label      Label    @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
   @@id([messageId, labelId])
   @@index([labelId])
 }
@@ -195,33 +206,33 @@ model ClientProfile {
 // A base de conhecimento (ClientKnowledgeChunk, pgvector) é criada via SQL em
 // modules/autoReply/knowledge.ts.
 model AutoReplyConfig {
-  accountId     String      @id
-  mode          String      @default("off")
-  testRecipient String?
-  clientName    String      @default("")
-  signature     String      @default("")
-  dailyLimit    Int         @default(50)
+  accountId          String      @id
+  mode               String      @default("off")
+  testRecipient      String?
+  clientName         String      @default("")
+  signature          String      @default("")
+  dailyLimit         Int         @default(50)
   // Um cliente pode ter N caixas com o mesmo conteúdo: as caixas extras apontam aqui
   // para a caixa "dona" da base de conhecimento e dos anexos. Null = usa a própria.
   knowledgeAccountId String?
   // Início da contagem do painel de métricas. Gravado quando a caixa entra em live
   // (ou por reset manual), para os dados de shadow/teste não entrarem nas métricas.
-  metricsSince  DateTime?
-  updatedAt     DateTime    @updatedAt
-  account       MailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  metricsSince       DateTime?
+  updatedAt          DateTime    @updatedAt
+  account            MailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 }
 
 // Lista de não contatar do respondedor, por cliente (clientKey = caixa dona do
 // conteúdo). Quem pede descadastro numa caixa não recebe resposta de nenhuma outra.
 model AutoReplySuppression {
-  id        String   @id @default(uuid())
-  clientKey String
-  email     String
-  reason    String
-  createdAt DateTime @default(now())
+  id           String    @id @default(uuid())
+  clientKey    String
+  email        String
+  reason       String
+  createdAt    DateTime  @default(now())
   // Espelho na lista Do-Not-Email do Snov.io do cliente (snov.ts). Null = pendente.
   snovSyncedAt DateTime?
-  snovAttempts Int      @default(0)
+  snovAttempts Int       @default(0)
   snovError    String?
 
   @@unique([clientKey, email])
@@ -242,16 +253,16 @@ model ClientSnovConfig {
 // Um registro por mensagem recebida processada: o unique em messageId é o
 // que impede resposta dupla (claim antes de gerar).
 model AutoReplyLog {
-  id         String      @id @default(uuid())
-  accountId  String
-  messageId  String      @unique
-  fromEmail  String
-  threadKey  String
-  status     String
-  reason     String?
-  draft      String?
-  sentTo     String?
-  attachment String?
+  id            String      @id @default(uuid())
+  accountId     String
+  messageId     String      @unique
+  fromEmail     String
+  threadKey     String
+  status        String
+  reason        String?
+  draft         String?
+  sentTo        String?
+  attachment    String?
   // Indicação: o remetente passou o contato de outra pessoa (modules/autoReply/referral.ts).
   // Com e-mail, gera-se um rascunho de continuidade (status referral_pending) que uma pessoa
   // aprova; só com telefone, a resposta agradece e o contato vai para a planilha.
@@ -260,8 +271,8 @@ model AutoReplyLog {
   referredPhone String?
   subject       String?
   inReplyTo     String?
-  createdAt  DateTime    @default(now())
-  account    MailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  createdAt     DateTime    @default(now())
+  account       MailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId, createdAt])
   @@index([accountId, fromEmail, threadKey, createdAt])
@@ -283,14 +294,14 @@ model MessageEmbedding {
 // existia apenas via SQL e o push tentava apagá-la, derrubando o backend. Colunas e
 // índice espelham o CREATE TABLE de knowledge.ts; o acesso continua por SQL (pgvector).
 model ClientKnowledgeChunk {
-  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id         String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   accountId  String
   source     String
   chunkIndex Int
   content    String
   embedding  Unsupported("vector(1536)")
   model      String
-  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  createdAt  DateTime                    @default(now()) @db.Timestamptz(6)
 
   @@index([accountId, source], map: "ClientKnowledgeChunk_account_idx")
 }
@@ -311,4 +322,186 @@ model ClientAsset {
   account     MailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@unique([accountId, kind])
+}
+
+// ─── CRM (reconstrução interna do Streak, ver streakAtiva/streak-reconstruction) ───
+
+// Dono do pipeline: qualquer usuário cria e é owner do que criou (RF00/P4).
+// visibility: private (só membros) | members (lista explícita) | team (todo mundo).
+model CrmPipeline {
+  id         String      @id @default(uuid())
+  name       String
+  ownerId    String
+  visibility String      @default("team")
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  deletedAt  DateTime?
+  owner      User        @relation("CrmPipelineOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members    CrmMember[]
+  stages     CrmStage[]
+  columns    CrmColumn[]
+  boxes      CrmBox[]
+}
+
+// Papel de cada usuário no pipeline. O owner não precisa de uma linha aqui
+// (checagem de acesso sempre testa ownerId OU membership).
+model CrmMember {
+  pipelineId String
+  userId     String
+  role       String      @default("editor") // owner | editor | viewer
+  createdAt  DateTime    @default(now())
+  pipeline   CrmPipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([pipelineId, userId])
+}
+
+// kind: active (negociação em andamento) | bucket (depósito/nutrição — ver
+// RF07b e o levantamento em streak-usage-survey.md: 85-97% dos boxes reais
+// ficam em etapas "bucket"). Sem efeito automático no MVP, só para filtros.
+model CrmStage {
+  id         String      @id @default(uuid())
+  pipelineId String
+  name       String
+  color      String      @default("#4285F4")
+  kind       String      @default("active")
+  position   Int
+  pipeline   CrmPipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  boxes      CrmBox[]
+
+  @@unique([pipelineId, name])
+  @@index([pipelineId, position])
+}
+
+// type: text | number | date | checkbox | dropdown | tag | user (RF07).
+// config guarda opções de dropdown/tag: { "options": [{ "id": "...", "label": "..." }] }.
+model CrmColumn {
+  id         String      @id @default(uuid())
+  pipelineId String
+  name       String
+  type       String
+  config     Json        @default("{}")
+  position   Int
+  pipeline   CrmPipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+
+  @@unique([pipelineId, name])
+  @@index([pipelineId, position])
+}
+
+// stageId nulo só ocorre quando a etapa foi removida com o box já excluído
+// (RN02); restaurar exige escolher uma etapa nova.
+// fields: mapa columnId -> valor (RN03). version sobe a cada escrita (RN06).
+model CrmBox {
+  id          String           @id @default(uuid())
+  pipelineId  String
+  stageId     String?
+  name        String
+  notes       String           @default("")
+  fields      Json             @default("{}")
+  position    Int              @default(0)
+  version     Int              @default(1)
+  importKey   String?
+  createdById String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  deletedAt   DateTime?
+  pipeline    CrmPipeline      @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  stage       CrmStage?        @relation(fields: [stageId], references: [id], onDelete: SetNull)
+  createdBy   User             @relation("CrmBoxCreatedBy", fields: [createdById], references: [id])
+  assignees   CrmBoxAssignee[]
+  followers   CrmFollower[]
+  linksFrom   CrmBoxLink[]     @relation("CrmBoxLinkFrom")
+  linksTo     CrmBoxLink[]     @relation("CrmBoxLinkTo")
+  activities  CrmActivity[]
+  files       CrmFile[]
+  emailLinks  CrmEmailLink[]
+
+  @@unique([pipelineId, importKey])
+  @@index([pipelineId, stageId, position])
+  @@index([pipelineId, deletedAt])
+}
+
+model CrmBoxAssignee {
+  boxId  String
+  userId String
+  box    CrmBox @relation(fields: [boxId], references: [id], onDelete: Cascade)
+  user   User   @relation("CrmBoxAssignee", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([boxId, userId])
+}
+
+// level: full (todas as mudanças) | mentions (só @menção) — RF19.
+model CrmFollower {
+  boxId  String
+  userId String
+  level  String @default("full")
+  box    CrmBox @relation(fields: [boxId], references: [id], onDelete: Cascade)
+  user   User   @relation("CrmFollower", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([boxId, userId])
+}
+
+model CrmBoxLink {
+  boxId       String
+  linkedBoxId String
+  box         CrmBox @relation("CrmBoxLinkFrom", fields: [boxId], references: [id], onDelete: Cascade)
+  linkedBox   CrmBox @relation("CrmBoxLinkTo", fields: [linkedBoxId], references: [id], onDelete: Cascade)
+
+  @@id([boxId, linkedBoxId])
+}
+
+// type: comment | task | call_log | meeting_note | stage_change | import —
+// RF15/RN07. content guarda o corpo conforme o type (ex.: { "text": "..." }
+// para comment, { "from": "...", "to": "..." } para stage_change).
+model CrmActivity {
+  id             String    @id @default(uuid())
+  boxId          String
+  authorId       String?
+  externalAuthor String?
+  externalId     String?
+  type           String
+  content        Json      @default("{}")
+  dueAt          DateTime?
+  doneAt         DateTime?
+  createdAt      DateTime  @default(now())
+  box            CrmBox    @relation(fields: [boxId], references: [id], onDelete: Cascade)
+  author         User?     @relation("CrmActivityAuthor", fields: [authorId], references: [id])
+
+  @@unique([boxId, externalId])
+  @@index([boxId, createdAt])
+}
+
+model CrmFile {
+  id           String   @id @default(uuid())
+  boxId        String
+  filename     String
+  mimeType     String
+  size         Int
+  storageKey   String
+  uploadedById String
+  createdAt    DateTime @default(now())
+  box          CrmBox   @relation(fields: [boxId], references: [id], onDelete: Cascade)
+  uploadedBy   User     @relation("CrmFileUploadedBy", fields: [uploadedById], references: [id])
+}
+
+// Vínculo entre um box e uma conversa de e-mail (RF21-25). Guarda o
+// Message-ID do cabeçalho (RN08), não o id da tabela Message, porque o
+// cache IMAP pode ser ressincronizado e trocar de id.
+model CrmEmailLink {
+  id           String      @id @default(uuid())
+  boxId        String
+  accountId    String
+  rfcMessageId String
+  // Ainda sem thread real do IMAP; por ora igual ao rfcMessageId — placeholder
+  // até existir agrupamento de conversa de verdade (ver pendências do RF29).
+  threadKey    String      @default("")
+  subject      String?
+  fromEmail    String?
+  date         DateTime?
+  createdAt    DateTime    @default(now())
+  box          CrmBox      @relation(fields: [boxId], references: [id], onDelete: Cascade)
+  account      MailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([boxId, rfcMessageId])
+  @@index([accountId, rfcMessageId])
 }

@@ -10,6 +10,9 @@ const router = createRouter({
     { path: '/negativacao', component: () => import('../views/NegativacaoView.vue') },
     { path: '/metricas', component: () => import('../views/MetricasView.vue') },
     { path: '/agente', component: () => import('../views/AgenteView.vue') },
+    { path: '/crm', component: () => import('../views/CrmPipelinesView.vue') },
+    { path: '/crm/:pipelineId', component: () => import('../views/CrmPipelineView.vue') },
+    { path: '/crm/:pipelineId/box/:boxId', component: () => import('../views/CrmBoxView.vue') },
     { path: '/', component: () => import('../views/MailView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ]

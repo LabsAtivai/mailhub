@@ -100,6 +100,10 @@
         <i class="pi pi-sliders-h" style="font-size:.8rem"></i> Agente
       </button>
 
+      <button class="add-label-btn admin-btn" @click="router.push('/crm')">
+        <i class="pi pi-sitemap" style="font-size:.8rem"></i> CRM
+      </button>
+
       <button v-if="auth.isAdmin" class="add-label-btn admin-btn" @click="router.push('/admin')">
         <i class="pi pi-cog" style="font-size:.8rem"></i> Painel Admin
       </button>
@@ -240,6 +244,7 @@
           <Button icon="pi pi-reply" text size="small" label="Responder" @click="openCompose(mail.selectedMessage)" />
           <Button icon="pi pi-reply" text size="small" label="Resp. todos" @click="openReplyAll(mail.selectedMessage!)" v-tooltip="'Responder a todos'" />
           <Button icon="pi pi-forward" text size="small" label="Enc." @click="openForward(mail.selectedMessage)" />
+          <Button icon="pi pi-sitemap" text size="small" label="Pipeline" @click="showLinkToCrm = true" v-tooltip="'Adicionar ao pipeline'" />
           <Button :icon="mail.selectedMessage.isFlagged ? 'pi-star-fill' : 'pi-star'"
             text rounded size="small"
             :class="{ 'star-active': mail.selectedMessage.isFlagged }"
@@ -335,6 +340,9 @@
     <EditAccountDialog v-model:visible="showEditAccount" :account="editingAccount" @saved="mail.fetchAccounts()" />
     <ComposeDialog v-model:visible="showCompose" :reply-to="replyTo" :forward-msg="forwardMsg" :reply-all="replyAllMode" @sent="showCompose = false" />
     <LabelManagerDialog v-model:visible="showLabelManager" @update:visible="onLabelManagerClose" />
+    <LinkToCrmDialog v-if="mail.selectedMessage?.accountId" v-model:visible="showLinkToCrm"
+      :account-id="mail.selectedMessage.accountId" :message-id="mail.selectedMessage.id"
+      :rfc-message-id="mail.selectedMessage.messageId" :default-name="mail.selectedMessage.subject || '(sem assunto)'" />
   </div>
 </template>
 
@@ -351,6 +359,7 @@ import AddAccountDialog from '../components/AddAccountDialog.vue'
 import EditAccountDialog from '../components/EditAccountDialog.vue'
 import ComposeDialog from '../components/ComposeDialog.vue'
 import LabelManagerDialog from '../components/LabelManagerDialog.vue'
+import LinkToCrmDialog from '../components/LinkToCrmDialog.vue'
 import LabelPicker from '../components/LabelPicker.vue'
 import { api } from '../services/api'
 import { useRouter } from 'vue-router'
@@ -367,6 +376,7 @@ const showEditAccount = ref(false)
 const editingAccount = ref<import('../stores/mail').MailAccount | null>(null)
 const showCompose = ref(false)
 const showLabelManager = ref(false)
+const showLinkToCrm = ref(false)
 const replyTo = ref<MessageDetail | null>(null)
 const forwardMsg = ref<MessageDetail | null>(null)
 const replyAllMode = ref(false)

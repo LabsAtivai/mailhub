@@ -7,8 +7,13 @@ MailHub é um cliente de e-mail web (estilo Gmail) que substitui webmails tradic
 operação de respostas de cadências de prospecção (Snov.io) — caixa compartilhada,
 triagem e etiquetas.
 
-NÃO é: CRM, Help Desk, sistema de tickets, clone de Zendesk.
-O objetivo é se comportar como o Gmail.
+NÃO é: Help Desk, sistema de tickets, clone de Zendesk.
+O e-mail em si deve se comportar como o Gmail.
+
+Desde a reconstrução interna do Streak (ver
+`C:\Users\HP\relatorios\streakAtiva\streak-reconstruction\specifications\`), o
+MailHub também hospeda um módulo de CRM de pipelines (`modules/crm`), com
+PostgreSQL como fonte de verdade — ver exceção à AP-001 logo abaixo.
 
 ---
 
@@ -63,6 +68,14 @@ API: HTTP, auth, WebSocket. ✅
 **AP-008** — Anexos sob demanda; só metadados no sync. ✅
 
 **AP-009** — Eventos socket sempre via API: Worker → Redis → API → Socket.IO → Frontend. ✅
+Exceção: o CRM (`modules/crm`) roda dentro da própria API, então publica direto
+em `lib/realtimeBus.ts` (EventEmitter em processo), sem passar pelo Redis —
+não é mutação do worker, então AP-009 não se aplica.
+
+**AP-010** — CRM: PostgreSQL é fonte de verdade (não IMAP/AP-001). Acesso a
+pipeline sempre verificado no servidor (dono, membro, ou "team" = qualquer
+usuário). Vínculo com e-mail guarda `Message-ID` do cabeçalho, nunca o id da
+tabela `Message` (o cache IMAP pode ser ressincronizado e trocar de id).
 
 ---
 
@@ -77,7 +90,7 @@ repository.ts  → acesso a dados (Prisma), isolado de HTTP
 dto.ts         → schemas Zod compartilhados no módulo
 ```
 
-Módulos já refatorados: `messages`, `labels`.
+Módulos já refatorados: `messages`, `labels`, `crm`.
 Erros de domínio: `NotFoundError`, `ForbiddenError`, `ConflictError` (mapeados para 404/403/409).
 
 > Pendente: `auth` e `accounts` ainda têm lógica nas rotas — migrar quando tocá-los.

@@ -1,0 +1,273 @@
+<template>
+  <div class="crm-pipeline" v-if="crm.currentPipeline">
+    <header class="crm-header">
+      <Button icon="pi pi-arrow-left" text rounded @click="router.push('/crm')" v-tooltip="'Pipelines'" />
+      <h1>{{ crm.currentPipeline.name }}</h1>
+      <Tag :value="`${crm.currentPipeline.boxCount} caixas`" severity="secondary" />
+      <Tag v-if="crm.currentPipeline.myRole !== 'viewer'" :value="roleLabel" />
+      <Button icon="pi pi-plus" label="Nova etapa" text @click="showNewStage = true" v-if="crm.currentPipeline.myRole !== 'viewer'" />
+      <Button icon="pi pi-download" label="Exportar" text @click="crm.exportCsv(pipelineId)" />
+      <Button icon="pi pi-upload" label="Importar CSV" text v-if="crm.currentPipeline.myRole !== 'viewer'" @click="fileInput?.click()" />
+      <input ref="fileInput" type="file" accept=".csv" hidden @change="onFileSelected" />
+    </header>
+
+    <!-- faixa de etapas -->
+    <div class="stage-strip">
+      <button v-for="s in crm.currentPipeline.stages" :key="s.id"
+        class="stage-chip" :class="{ bucket: s.kind === 'bucket', active: s.id === focusedStageId }"
+        :style="{ borderColor: s.color }" @click="focusStage(s.id)">
+        <span class="stage-chip-name">{{ s.name }}</span>
+        <span class="stage-chip-count">{{ s.boxCount }}</span>
+      </button>
+    </div>
+
+    <div class="stage-groups">
+      <div v-for="s in visibleStages" :key="s.id" class="stage-group">
+        <div class="stage-group-header" :style="{ borderLeftColor: s.color }">
+          <span class="stage-group-name">{{ s.name }}</span>
+          <span class="stage-group-count">{{ s.boxCount }}</span>
+          <Button v-if="crm.currentPipeline.myRole !== 'viewer'" icon="pi pi-trash" text rounded size="small"
+            severity="danger" v-tooltip="'Excluir etapa'" @click="confirmDeleteStage(s)" />
+        </div>
+
+        <table class="box-table">
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>Responsáveis</th>
+              <th>Anotações</th>
+              <th>Atividade</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="box in crm.stageList(s.id).items" :key="box.id" class="box-row" @click="router.push(`/crm/${pipelineId}/box/${box.id}`)">
+              <td>{{ box.name }}</td>
+              <td>
+                <span v-for="a in box.assignees" :key="a.userId" class="assignee-chip">{{ a.user.name || a.user.email }}</span>
+              </td>
+              <td class="notes-preview">{{ box.notes ? box.notes.slice(0, 60) : '—' }}</td>
+              <td><i class="pi pi-comments" /> {{ box._count.activities }}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="add-box-row" v-if="crm.currentPipeline.myRole !== 'viewer'">
+          <InputText v-model="newBoxName[s.id]" placeholder="Adicionar caixa"
+            @keydown.enter="submitNewBox(s.id)" />
+        </div>
+
+        <div class="load-more-row" v-if="crm.stageList(s.id).nextCursor">
+          <Button label="Carregar mais" text size="small" :loading="crm.stageList(s.id).loading"
+            @click="crm.fetchBoxes(pipelineId, s.id)" />
+        </div>
+      </div>
+    </div>
+
+    <Dialog v-model:visible="showNewStage" header="Nova etapa" modal style="width:380px">
+      <div class="field">
+        <label>Nome</label>
+        <InputText v-model="newStageName" fluid @keydown.enter="submitNewStage" />
+      </div>
+      <Message v-if="stageError" severity="error" :closable="false">{{ stageError }}</Message>
+      <template #footer>
+        <Button label="Cancelar" text @click="showNewStage = false" />
+        <Button label="Criar" @click="submitNewStage" />
+      </template>
+    </Dialog>
+
+    <Dialog v-model:visible="showImportPreview" header="Importar CSV" modal style="width:460px">
+      <div v-if="importPreview">
+        <p>{{ importPreview.totalRows }} linha(s) lidas do arquivo.</p>
+        <p><strong>{{ importPreview.toCreate }}</strong> caixa(s) nova(s) seriam criadas.</p>
+        <p v-if="importPreview.toSkip"><strong>{{ importPreview.toSkip }}</strong> já importada(s) antes — não serão duplicadas.</p>
+        <p v-if="importPreview.rejectedCount" class="import-rejected">
+          {{ importPreview.rejectedCount }} linha(s) rejeitada(s), por exemplo:
+          <span v-for="r in importPreview.rejected.slice(0, 5)" :key="r.line">linha {{ r.line }}: {{ r.reason }}; </span>
+        </p>
+      </div>
+      <template #footer>
+        <Button label="Cancelar" text @click="cancelImport" />
+        <Button label="Confirmar importação" :loading="importing" @click="confirmImport" />
+      </template>
+    </Dialog>
+
+    <ConfirmDialog group="crm-stage" />
+  </div>
+  <div v-else class="loading-state">
+    <ProgressSpinner style="width:40px;height:40px" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import Message from 'primevue/message'
+import Tag from 'primevue/tag'
+import ProgressSpinner from 'primevue/progressspinner'
+import ConfirmDialog from 'primevue/confirmdialog'
+import { useConfirm } from 'primevue/useconfirm'
+import { useCrmStore, type CrmStage } from '../stores/crm'
+import { extractError } from '../services/errorMessage'
+
+const route = useRoute()
+const router = useRouter()
+const crm = useCrmStore()
+const confirm = useConfirm()
+
+const pipelineId = computed(() => route.params.pipelineId as string)
+const focusedStageId = ref<string | null>(null)
+const showNewStage = ref(false)
+const newStageName = ref('')
+const stageError = ref('')
+const newBoxName = reactive<Record<string, string>>({})
+const fileInput = ref<HTMLInputElement | null>(null)
+const selectedFile = ref<File | null>(null)
+const showImportPreview = ref(false)
+const importing = ref(false)
+const importPreview = ref<{ totalRows: number; toCreate: number; toSkip: number; rejected: { line: number; reason: string }[]; rejectedCount: number } | null>(null)
+
+// Sem etapa focada: mostra as primeiras com boxes ativos (ou todas, se poucas),
+// pra não tentar paginar 10+ grupos de uma vez. Clicar numa etapa na faixa foca só ela.
+const visibleStages = computed<CrmStage[]>(() => {
+  const stages = crm.currentPipeline?.stages ?? []
+  if (focusedStageId.value) return stages.filter(s => s.id === focusedStageId.value)
+  return stages
+})
+
+function focusStage(id: string) {
+  focusedStageId.value = focusedStageId.value === id ? null : id
+}
+
+async function loadAll() {
+  await crm.fetchPipelineDetail(pipelineId.value)
+  crm.joinPipeline(pipelineId.value)
+  for (const s of crm.currentPipeline?.stages ?? []) {
+    await crm.fetchBoxes(pipelineId.value, s.id, { reset: true })
+  }
+}
+
+async function submitNewBox(stageId: string) {
+  const name = (newBoxName[stageId] ?? '').trim()
+  if (!name) return
+  newBoxName[stageId] = ''
+  try {
+    await crm.createBox(pipelineId.value, stageId, name)
+  } catch {
+    newBoxName[stageId] = name
+  }
+}
+
+async function submitNewStage() {
+  if (!newStageName.value.trim()) { stageError.value = 'Nome obrigatório'; return }
+  stageError.value = ''
+  try {
+    const stage = await crm.createStage(pipelineId.value, { name: newStageName.value.trim() })
+    await crm.fetchBoxes(pipelineId.value, stage.id, { reset: true })
+    newStageName.value = ''
+    showNewStage.value = false
+  } catch (e) {
+    stageError.value = extractError(e, 'Erro ao criar etapa')
+  }
+}
+
+function confirmDeleteStage(stage: CrmStage) {
+  confirm.require({
+    group: 'crm-stage',
+    message: `Excluir a etapa "${stage.name}"? Só funciona se não houver caixas nela.`,
+    header: 'Confirmar exclusão',
+    icon: 'pi pi-trash',
+    acceptClass: 'p-button-danger',
+    acceptLabel: 'Excluir',
+    rejectLabel: 'Cancelar',
+    accept: async () => {
+      try {
+        await crm.deleteStage(pipelineId.value, stage.id)
+      } catch {
+        // backend recusa com 409 se tiver boxes; estado local já reflete isso ao recarregar
+        await crm.fetchPipelineDetail(pipelineId.value)
+      }
+    },
+  })
+}
+
+async function onFileSelected(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  selectedFile.value = file
+  importPreview.value = await crm.previewImport(pipelineId.value, file)
+  showImportPreview.value = true
+  if (fileInput.value) fileInput.value.value = ''
+}
+
+function cancelImport() {
+  showImportPreview.value = false
+  importPreview.value = null
+  selectedFile.value = null
+}
+
+async function confirmImport() {
+  if (!selectedFile.value) return
+  importing.value = true
+  try {
+    await crm.commitImport(pipelineId.value, selectedFile.value)
+    for (const s of crm.currentPipeline?.stages ?? []) await crm.fetchBoxes(pipelineId.value, s.id, { reset: true })
+    cancelImport()
+  } finally {
+    importing.value = false
+  }
+}
+
+const roleLabel = computed(() => {
+  const r = crm.currentPipeline?.myRole
+  return r === 'owner' ? 'Dono' : r === 'editor' ? 'Editor' : 'Leitura'
+})
+
+watch(pipelineId, loadAll)
+onMounted(loadAll)
+onUnmounted(() => crm.leavePipeline())
+</script>
+
+<style scoped>
+.crm-pipeline { padding: 1.25rem 1.5rem; max-width: 1200px; margin: 0 auto; }
+.crm-header { display: flex; align-items: center; gap: .6rem; margin-bottom: 1rem; }
+.crm-header h1 { font-size: 1.2rem; margin: 0; flex: 1; }
+.loading-state { display: flex; justify-content: center; padding: 3rem; }
+
+.stage-strip { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .5rem; margin-bottom: 1rem; }
+.stage-chip {
+  display: flex; flex-direction: column; align-items: center; gap: .15rem;
+  min-width: 90px; padding: .4rem .6rem; border-radius: 8px; border: 2px solid var(--p-surface-300);
+  background: var(--p-surface-0); cursor: pointer; flex-shrink: 0;
+}
+.stage-chip.active { background: var(--p-surface-100); }
+.stage-chip.bucket { opacity: .75; }
+.stage-chip-name { font-size: .72rem; font-weight: 600; white-space: nowrap; }
+.stage-chip-count { font-size: .9rem; font-weight: 700; }
+
+.stage-groups { display: flex; flex-direction: column; gap: 1.25rem; }
+.stage-group-header {
+  display: flex; align-items: center; gap: .5rem; border-left: 4px solid; padding: .3rem .7rem;
+  background: var(--p-surface-50); border-radius: 6px; margin-bottom: .4rem;
+}
+.stage-group-name { font-weight: 600; }
+.stage-group-count { color: var(--p-text-muted-color); font-size: .85rem; flex: 1; }
+
+.box-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.box-table th { text-align: left; font-weight: 500; color: var(--p-text-muted-color); font-size: .72rem; padding: .3rem .5rem; border-bottom: 1px solid var(--p-surface-200); }
+.box-row { cursor: pointer; }
+.box-row:hover { background: var(--p-surface-50); }
+.box-row td { padding: .4rem .5rem; border-bottom: 1px solid var(--p-surface-100); }
+.notes-preview { color: var(--p-text-muted-color); }
+.assignee-chip {
+  display: inline-block; background: var(--p-surface-100); border-radius: 10px;
+  padding: .05rem .5rem; font-size: .72rem; margin-right: .25rem;
+}
+.add-box-row { padding: .4rem .5rem; }
+.load-more-row { padding: .3rem .5rem; }
+.field { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
+.field label { font-size: .8rem; font-weight: 500; }
+.import-rejected { font-size: .8rem; color: var(--p-text-muted-color); }
+</style>
