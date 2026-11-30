@@ -9,6 +9,9 @@
       <Button icon="pi pi-download" label="Exportar" text @click="crm.exportCsv(pipelineId)" />
       <Button icon="pi pi-upload" label="Importar CSV" text v-if="crm.currentPipeline.myRole !== 'viewer'" @click="fileInput?.click()" />
       <input ref="fileInput" type="file" accept=".csv" hidden @change="onFileSelected" />
+      <Button :icon="viewMode === 'list' ? 'pi pi-table' : 'pi pi-th-large'"
+        :label="viewMode === 'list' ? 'Lista' : 'Kanban'" text
+        v-tooltip="'Trocar visualização'" @click="viewMode = viewMode === 'list' ? 'kanban' : 'list'" />
     </header>
 
     <!-- filtro e ordenação (RF11) — aplicado a todas as etapas visíveis -->
@@ -32,8 +35,8 @@
       <Button label="Cancelar seleção" text size="small" @click="clearSelection" />
     </div>
 
-    <!-- faixa de etapas -->
-    <div class="stage-strip">
+    <!-- faixa de etapas (só faz sentido na lista — no Kanban todas aparecem lado a lado) -->
+    <div class="stage-strip" v-if="viewMode === 'list'">
       <button v-for="s in crm.currentPipeline.stages" :key="s.id"
         class="stage-chip" :class="{ bucket: s.kind === 'bucket', active: s.id === focusedStageId }"
         :style="{ borderColor: s.color }" @click="focusStage(s.id)">
@@ -42,7 +45,37 @@
       </button>
     </div>
 
-    <div class="stage-groups">
+    <!-- Kanban: todas as etapas lado a lado, arrastar e soltar nativo (sem
+         biblioteca) pra mover um box de etapa. -->
+    <div class="kanban-board" v-if="viewMode === 'kanban'">
+      <div v-for="s in crm.currentPipeline.stages" :key="s.id" class="kanban-col"
+        @dragover.prevent @drop="onKanbanDrop($event, s.id)">
+        <div class="kanban-col-header">
+          <span class="stage-dot" :style="{ background: s.color }"></span>
+          <span class="stage-group-name">{{ s.name }}</span>
+          <span class="stage-group-count">{{ s.boxCount }}</span>
+        </div>
+        <div class="kanban-cards">
+          <div v-for="box in crm.stageList(s.id).items" :key="box.id" class="kanban-card"
+            :draggable="crm.currentPipeline.myRole !== 'viewer'"
+            @dragstart="onKanbanDragStart($event, box.id)"
+            @click="router.push(`/crm/${pipelineId}/box/${box.id}`)">
+            <div class="kanban-card-name">{{ box.name }}</div>
+            <div class="kanban-card-meta">
+              <span v-for="a in box.assignees" :key="a.userId" class="assignee-chip">{{ a.user.name || a.user.email }}</span>
+              <span class="kanban-card-activity"><i class="pi pi-comments" /> {{ box._count.activities }}</span>
+            </div>
+          </div>
+          <Button v-if="crm.stageList(s.id).nextCursor" label="Carregar mais" text size="small"
+            :loading="crm.stageList(s.id).loading" @click="crm.fetchBoxes(pipelineId, s.id, currentFetchOpts())" />
+        </div>
+        <div class="add-box-row" v-if="crm.currentPipeline.myRole !== 'viewer'">
+          <InputText v-model="newBoxName[s.id]" placeholder="Adicionar caixa" @keydown.enter="submitNewBox(s.id)" fluid />
+        </div>
+      </div>
+    </div>
+
+    <div class="stage-groups" v-else>
       <div v-for="s in visibleStages" :key="s.id" class="stage-group">
         <div class="stage-group-header">
           <span class="stage-dot" :style="{ background: s.color }"></span>
@@ -159,6 +192,26 @@ const toast = useToast()
 
 const pipelineId = computed(() => route.params.pipelineId as string)
 const focusedStageId = ref<string | null>(null)
+const viewMode = ref<'list' | 'kanban'>('list')
+let draggedBoxId: string | null = null
+
+function onKanbanDragStart(e: DragEvent, boxId: string) {
+  draggedBoxId = boxId
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+}
+
+async function onKanbanDrop(_e: DragEvent, targetStageId: string) {
+  const boxId = draggedBoxId
+  draggedBoxId = null
+  if (!boxId) return
+  const box = (crm.currentPipeline?.stages ?? []).flatMap(s => crm.stageList(s.id).items).find(b => b.id === boxId)
+  if (!box || box.stageId === targetStageId) return
+  try {
+    await crm.updateBox(boxId, { stageId: targetStageId })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Não foi possível mover a caixa', detail: extractError(e, 'Tente de novo'), life: 5000 })
+  }
+}
 const showNewStage = ref(false)
 const newStageName = ref('')
 const stageError = ref('')
@@ -422,6 +475,22 @@ onUnmounted(() => crm.leavePipeline())
   padding: .05rem .5rem; font-size: .72rem; margin-right: .25rem;
 }
 .box-scroller { overflow-y: auto; }
+
+.kanban-board { display: flex; gap: .75rem; overflow-x: auto; padding-bottom: .5rem; align-items: flex-start; }
+.kanban-col {
+  flex: 0 0 260px; background: var(--p-surface-50); border-radius: 8px;
+  padding: .5rem; display: flex; flex-direction: column; gap: .4rem; max-height: 70vh;
+}
+.kanban-col-header { display: flex; align-items: center; gap: .4rem; padding: 0 .2rem .3rem; }
+.kanban-cards { display: flex; flex-direction: column; gap: .4rem; overflow-y: auto; }
+.kanban-card {
+  background: var(--p-surface-0); border: 1px solid var(--p-surface-200); border-radius: 6px;
+  padding: .5rem .6rem; cursor: grab; font-size: .82rem;
+}
+.kanban-card:active { cursor: grabbing; }
+.kanban-card-name { font-weight: 500; margin-bottom: .3rem; }
+.kanban-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; font-size: .72rem; color: var(--p-text-muted-color); }
+.kanban-card-activity { margin-left: auto; }
 .add-box-row { padding: .4rem .5rem; }
 .load-more-row { padding: .3rem .5rem; }
 .field { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
