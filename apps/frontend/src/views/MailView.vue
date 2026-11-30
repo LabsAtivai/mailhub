@@ -88,26 +88,6 @@
       <Divider style="margin:.5rem 0" />
       <button class="add-label-btn" @click="showAddAccount = true">+ Conta IMAP</button>
 
-      <button class="add-label-btn admin-btn" @click="router.push('/negativacao')">
-        <i class="pi pi-ban" style="font-size:.8rem"></i> Negativação
-      </button>
-
-      <button class="add-label-btn admin-btn" @click="router.push('/metricas')">
-        <i class="pi pi-android" style="font-size:.8rem"></i> Métricas
-      </button>
-
-      <button class="add-label-btn admin-btn" @click="router.push('/agente')">
-        <i class="pi pi-sliders-h" style="font-size:.8rem"></i> Agente
-      </button>
-
-      <button class="add-label-btn admin-btn" @click="router.push('/crm')">
-        <i class="pi pi-sitemap" style="font-size:.8rem"></i> CRM
-      </button>
-
-      <button v-if="auth.isAdmin" class="add-label-btn admin-btn" @click="router.push('/admin')">
-        <i class="pi pi-cog" style="font-size:.8rem"></i> Painel Admin
-      </button>
-
       <div class="socket-status" :class="{ connected: mail.connected }">
         <i class="pi" :class="mail.connected ? 'pi-circle-fill' : 'pi-circle'" style="font-size:.6rem"></i>
         {{ mail.connected ? 'Tempo real' : 'Reconectando...' }}
