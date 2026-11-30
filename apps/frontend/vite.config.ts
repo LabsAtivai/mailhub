@@ -23,6 +23,10 @@ export default defineConfig({
       '/labels': 'http://localhost:3001',
       '/attachments': 'http://localhost:3001',
       '/health': 'http://localhost:3001',
+      // regex: "/crm" e "/crm/<pipelineId>[/box/<boxId>]" são telas do SPA
+      // (Vue Router); só "/crm/pipelines...", "/crm/boxes...", "/crm/users"
+      // e "/crm/emails..." são API — mesmo truque do "/admin" acima.
+      '^/crm/(pipelines|boxes|users|emails)(/|$)': 'http://localhost:3001',
       '/socket.io': { target: 'http://localhost:3001', ws: true },
     }
   }
