@@ -38,7 +38,7 @@ export interface CrmBoxSummary {
   stage: CrmStage | null
   assignees: { userId: string; user: CrmUser }[]
   followers: { userId: string; level: string; user: CrmUser }[]
-  linksFrom: { linkedBoxId: string }[]
+  linksFrom: { linkedBoxId: string; linkedBox: { id: string; name: string; pipelineId: string } }[]
   files: CrmFile[]
   _count: { activities: number; files: number; emailLinks: number }
 }

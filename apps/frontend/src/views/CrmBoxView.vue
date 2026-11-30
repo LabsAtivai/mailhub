@@ -69,6 +69,22 @@
         </div>
 
         <div class="field">
+          <label>Boxes ligados</label>
+          <ul class="file-list" v-if="crm.currentBox.linksFrom.length">
+            <li v-for="l in crm.currentBox.linksFrom" :key="l.linkedBoxId" class="file-row">
+              <i class="pi pi-link"></i>
+              <RouterLink :to="`/crm/${l.linkedBox.pipelineId}/box/${l.linkedBox.id}`" class="file-name">{{ l.linkedBox.name }}</RouterLink>
+              <Button v-if="!readOnly" icon="pi pi-times" text rounded size="small" severity="danger"
+                v-tooltip="'Desligar'" @click="unlinkBox(l.linkedBoxId)" />
+            </li>
+          </ul>
+          <span v-else class="file-empty">Nenhum</span>
+          <Select v-if="!readOnly" :modelValue="null" :options="linkableBoxes" optionLabel="name" optionValue="id"
+            filter fluid placeholder="Ligar a outro box..." :loading="loadingLinkable"
+            @update:modelValue="addLinkedBox" @show="loadLinkableBoxes" />
+        </div>
+
+        <div class="field">
           <label>Anotações</label>
           <Textarea v-model="notesDraft" rows="6" autoResize fluid :disabled="readOnly" @blur="saveNotes" />
         </div>
@@ -101,7 +117,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
@@ -113,7 +129,7 @@ import ProgressSpinner from 'primevue/progressspinner'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
-import { useCrmStore, type CrmActivity } from '../stores/crm'
+import { useCrmStore, type CrmActivity, type CrmBoxSummary } from '../stores/crm'
 import { extractError } from '../services/errorMessage'
 
 const route = useRoute()
@@ -140,6 +156,8 @@ const notesDraft = ref('')
 const newComment = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploadingFile = ref(false)
+const linkableBoxes = ref<CrmBoxSummary[]>([])
+const loadingLinkable = ref(false)
 
 const stageOptions = computed(() => crm.currentPipeline?.stages ?? [])
 const assigneeIds = computed(() => crm.currentBox?.assignees.map(a => a.userId) ?? [])
@@ -233,6 +251,29 @@ async function onFileSelected(e: Event) {
 
 async function removeFile(fileId: string) {
   await withErrorToast(() => crm.deleteFile(boxId.value, fileId), 'excluir o arquivo')
+}
+
+async function loadLinkableBoxes() {
+  if (linkableBoxes.value.length || !crm.currentBox) return
+  loadingLinkable.value = true
+  try {
+    linkableBoxes.value = (await crm.listAllBoxes(pipelineId.value))
+      .filter(b => b.id !== crm.currentBox!.id && !crm.currentBox!.linksFrom.some(l => l.linkedBoxId === b.id))
+  } catch { linkableBoxes.value = [] }
+  finally { loadingLinkable.value = false }
+}
+
+async function addLinkedBox(targetId: string | null) {
+  if (!targetId || !crm.currentBox) return
+  const ids = [...crm.currentBox.linksFrom.map(l => l.linkedBoxId), targetId]
+  linkableBoxes.value = []
+  await withErrorToast(() => crm.updateBox(boxId.value, { linkedBoxIds: ids }), 'ligar os boxes')
+}
+
+async function unlinkBox(targetId: string) {
+  if (!crm.currentBox) return
+  const ids = crm.currentBox.linksFrom.map(l => l.linkedBoxId).filter(id => id !== targetId)
+  await withErrorToast(() => crm.updateBox(boxId.value, { linkedBoxIds: ids }), 'desligar os boxes')
 }
 
 function confirmDelete() {

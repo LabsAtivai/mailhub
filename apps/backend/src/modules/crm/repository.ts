@@ -363,7 +363,7 @@ const boxInclude = {
   stage: true,
   assignees: { include: { user: { select: { id: true, name: true, email: true } } } },
   followers: { include: { user: { select: { id: true, name: true, email: true } } } },
-  linksFrom: { select: { linkedBoxId: true } },
+  linksFrom: { select: { linkedBoxId: true, linkedBox: { select: { id: true, name: true, pipelineId: true } } } },
   emailLinks: { orderBy: { date: 'desc' } },
   files: { orderBy: { createdAt: 'desc' }, include: { uploadedBy: { select: { id: true, name: true, email: true } } } },
   _count: { select: { activities: true, files: true, emailLinks: true } },
