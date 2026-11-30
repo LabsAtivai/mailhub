@@ -65,7 +65,10 @@ export const useCrmStore = defineStore('crm', () => {
     loadingPipelines.value = true
     try {
       const { data } = await api.get('/crm/pipelines')
-      pipelines.value = data
+      // Se o proxy (dev ou produção) cair no fallback do SPA por engano, a
+      // API devolve o HTML da própria página como string — sem essa checagem,
+      // o v-for itera caractere por caractere e enche a tela de cards vazios.
+      pipelines.value = Array.isArray(data) ? data : []
     } finally {
       loadingPipelines.value = false
     }
@@ -163,9 +166,15 @@ export const useCrmStore = defineStore('crm', () => {
   async function createBox(pipelineId: string, stageId: string | null, name: string) {
     const { data: box } = await api.post(`/crm/pipelines/${pipelineId}/boxes`, { name, stageId: stageId ?? undefined })
     const list = stageList(box.stageId)
-    list.items = [...list.items, box]
+    // O próprio servidor ecoa esse box de volta por Socket.IO (mesma sala em
+    // que este cliente está) — num cliente rápido, esse evento pode chegar
+    // ANTES desta resposta HTTP resolver e já ter adicionado o box via
+    // patchLocalBox. Sem checar, isso duplicava a linha na lista.
+    const idx = list.items.findIndex(b => b.id === box.id)
+    if (idx >= 0) list.items[idx] = box
+    else list.items = [...list.items, box]
     const stage = currentPipeline.value?.stages.find(s => s.id === box.stageId)
-    if (stage) stage.boxCount += 1
+    if (stage && idx < 0) stage.boxCount += 1
     return box as CrmBoxSummary
   }
 
