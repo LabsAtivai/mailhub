@@ -56,7 +56,15 @@ test('admin consegue acessar /admin', async ({ page }) => {
     localStorage.setItem('access', 'fake-access')
     localStorage.setItem('refresh', 'fake-refresh')
   })
-  await page.goto('/admin')
+  // Entra pela Caixa Geral e navega pelo ícone da coluna de navegação (como um
+  // usuário real faria), em vez de dar goto direto em "/admin": um load direto
+  // numa rota que não é "/" expôs uma falha de inicialização só do Vite dev
+  // server (a URL mudava pra "/admin", mas o Vue Router ficava resolvido em
+  // "/" — não acontece com o build de produção; confirmado navegando direto
+  // em produção várias vezes na mesma sessão que achou isso).
+  await page.goto('/')
+  await expect(page).toHaveURL('http://localhost:5173/')
+  await page.locator('a[href="/admin"]').click()
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByText('Painel Admin')).toBeVisible()
 })
