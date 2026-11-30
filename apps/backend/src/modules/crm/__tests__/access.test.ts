@@ -26,6 +26,10 @@ vi.mock('../repository', () => ({
   crmRepository: repo,
   // resolveRole real implementation needed by access checks; keep logic inline
 }))
+// useCases.ts importa NotFoundError/ForbiddenError de messages/useCases.ts, que
+// importa lib/crypto.ts de verdade — e esse módulo valida ENCRYPTION_KEY ao
+// carregar. Sem mock, falha em qualquer ambiente sem essa env var (ex.: CI).
+vi.mock('../../../lib/crypto', () => ({ decrypt: vi.fn(), encrypt: vi.fn() }))
 
 import { crmUseCases as uc } from '../useCases'
 import { NotFoundError, ForbiddenError } from '../../messages/useCases'

@@ -15,6 +15,9 @@ const repo = vi.hoisted(() => ({
 
 vi.mock('../realtime', () => ({ publish }))
 vi.mock('../repository', () => ({ crmRepository: repo }))
+// Mesma razão do access.test.ts: messages/useCases.ts importa lib/crypto.ts de
+// verdade, que valida ENCRYPTION_KEY ao carregar (falha em ambiente sem essa env var).
+vi.mock('../../../lib/crypto', () => ({ decrypt: vi.fn(), encrypt: vi.fn() }))
 
 import { crmUseCases as uc } from '../useCases'
 import { NotFoundError, ForbiddenError } from '../../messages/useCases'
