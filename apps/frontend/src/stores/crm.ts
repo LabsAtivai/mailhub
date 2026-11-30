@@ -175,6 +175,7 @@ export const useCrmStore = defineStore('crm', () => {
     else list.items = [...list.items, box]
     const stage = currentPipeline.value?.stages.find(s => s.id === box.stageId)
     if (stage && idx < 0) stage.boxCount += 1
+    if (currentPipeline.value?.id === pipelineId && idx < 0) currentPipeline.value.boxCount += 1
     return box as CrmBoxSummary
   }
 
@@ -219,10 +220,17 @@ export const useCrmStore = defineStore('crm', () => {
 
   async function deleteBox(boxId: string, pipelineId?: string) {
     await api.delete(`/crm/boxes/${boxId}`)
+    let removedStageId: string | null | undefined
     for (const key of Object.keys(boxesByStage)) {
+      const found = boxesByStage[key].items.find(b => b.id === boxId)
+      if (found) removedStageId = found.stageId
       boxesByStage[key].items = boxesByStage[key].items.filter(b => b.id !== boxId)
     }
-    if (pipelineId && currentPipeline.value?.id === pipelineId) void pipelineId // no-op, hook point for future counters
+    if (pipelineId && currentPipeline.value?.id === pipelineId) {
+      currentPipeline.value.boxCount = Math.max(0, currentPipeline.value.boxCount - 1)
+      const stage = currentPipeline.value.stages.find(s => s.id === removedStageId)
+      if (stage) stage.boxCount = Math.max(0, stage.boxCount - 1)
+    }
   }
 
   async function restoreBox(boxId: string, stageId: string) {
