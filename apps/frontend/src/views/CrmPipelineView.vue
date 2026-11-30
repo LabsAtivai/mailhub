@@ -35,7 +35,8 @@
 
     <div class="stage-groups">
       <div v-for="s in visibleStages" :key="s.id" class="stage-group">
-        <div class="stage-group-header" :style="{ borderLeftColor: s.color }">
+        <div class="stage-group-header">
+          <span class="stage-dot" :style="{ background: s.color }"></span>
           <span class="stage-group-name">{{ s.name }}</span>
           <span class="stage-group-count">{{ s.boxCount }}</span>
           <Button v-if="crm.currentPipeline.myRole !== 'viewer'" icon="pi pi-trash" text rounded size="small"
@@ -349,9 +350,10 @@ onUnmounted(() => crm.leavePipeline())
 
 .stage-groups { display: flex; flex-direction: column; gap: 1.25rem; }
 .stage-group-header {
-  display: flex; align-items: center; gap: .5rem; border-left: 4px solid; padding: .3rem .7rem;
+  display: flex; align-items: center; gap: .5rem; padding: .3rem .7rem;
   background: var(--p-surface-50); border-radius: 6px; margin-bottom: .4rem;
 }
+.stage-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
 .stage-group-name { font-weight: 600; }
 .stage-group-count { color: var(--p-text-muted-color); font-size: .85rem; flex: 1; }
 
